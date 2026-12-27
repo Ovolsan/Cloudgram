@@ -4,6 +4,12 @@ name: Сборка Cloudgram
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Что собирать
+        type: choice
+        default: all
+        options: [all, windows, android]
 
 permissions:
   contents: read
@@ -11,6 +17,7 @@ permissions:
 jobs:
   windows:
     name: Windows
+    if: inputs.platform != 'android'
     runs-on: windows-latest
     defaults:
       run:
@@ -39,6 +46,7 @@ jobs:
 
   android:
     name: Android
+    if: inputs.platform != 'windows'
     runs-on: windows-latest
     defaults:
       run:
