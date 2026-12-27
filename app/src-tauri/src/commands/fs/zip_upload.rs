@@ -5,7 +5,7 @@ use super::{stage_local_source, SourceKind};
 const MAX_ZIP_SOURCE_BYTES: u64 = crate::crypto::policy::TELEGRAM_MAX_FILE_SIZE;
 const MAX_ZIP_FILE_COUNT: usize = 100_000;
 
-fn zip_artifact_root(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+pub(super) fn zip_artifact_root(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     use tauri::Manager;
     let root = app
         .path()
@@ -38,10 +38,39 @@ fn is_owned_zip_artifact(root: &std::path::Path, path: &std::path::Path) -> bool
     let Some(filename) = components[1].as_os_str().to_str() else {
         return false;
     };
-    uuid::Uuid::parse_str(directory).is_ok()
-        && std::path::Path::new(filename)
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+    uuid::Uuid::parse_str(directory).is_ok() && is_zip_artifact_name(filename)
+}
+
+/// `<name>.zip` or a split volume `<name>.zip.001` … `<name>.zip.999`.
+fn is_zip_artifact_name(filename: &str) -> bool {
+    let path = std::path::Path::new(filename);
+    let Some(extension) = path.extension().and_then(|extension| extension.to_str()) else {
+        return false;
+    };
+    if extension.eq_ignore_ascii_case("zip") {
+        return true;
+    }
+    extension.len() == 3
+        && extension.bytes().all(|byte| byte.is_ascii_digit())
+        && extension != "000"
+        && path
+            .file_stem()
+            .and_then(|stem| std::path::Path::new(stem).extension())
+            .is_some_and(|inner| inner.eq_ignore_ascii_case("zip"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn split_volumes_are_owned_artifact_names() {
+        assert!(super::is_zip_artifact_name("a.zip"));
+        assert!(super::is_zip_artifact_name("a.zip.001"));
+        assert!(super::is_zip_artifact_name("a b.ZIP.042"));
+        assert!(!super::is_zip_artifact_name("a.zip.000"));
+        assert!(!super::is_zip_artifact_name("a.001"));
+        assert!(!super::is_zip_artifact_name("a.zip.1"));
+        assert!(!super::is_zip_artifact_name("a.txt"));
+    }
 }
 
 /// ZIP creation can precede protection selection or a queue restart.

@@ -74,7 +74,7 @@ pub async fn record_chunk(
     let files = files.to_vec();
     let scan = scan.to_string();
     let name = match peer {
-        Peer::Channel(channel) => channel.title().replace(" [TD]", ""),
+        Peer::Channel(channel) => crate::folder_template::display_name_lenient(channel.title()),
         _ => "Saved Messages".into(),
     };
     tokio::task::spawn_blocking(move||publication.persist(|| {

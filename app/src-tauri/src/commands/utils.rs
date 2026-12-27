@@ -117,6 +117,7 @@ where
 
 /// Walk dialogs and publish their peers. The visitor also builds the folder
 /// result, while the account check binds publication to the originating session.
+#[cfg_attr(not(feature = "native-e2e"), allow(dead_code))]
 pub(crate) async fn scan_peer_snapshot<S, T, P, V>(
     cache: &RwLock<HashMap<i64, P>>,
     dialogs: S,
@@ -136,10 +137,27 @@ where
         }
     }
     let count = peers.len();
+    publish_peer_snapshot(cache, peers, true, account).await?;
+    Ok(count)
+}
+
+/// Publish peers seen by a dialog walk. A complete walk replaces the cache;
+/// a partial one only adds to it, so peers that a failed page did not reach
+/// stay resolvable.
+pub(crate) async fn publish_peer_snapshot<P>(
+    cache: &RwLock<HashMap<i64, P>>,
+    peers: HashMap<i64, P>,
+    complete: bool,
+    account: &crate::workspace::AccountGuard,
+) -> Result<usize, String> {
     let mut published = cache.write().await;
     account.validate()?;
-    *published = peers;
-    Ok(count)
+    if complete {
+        *published = peers;
+    } else {
+        published.extend(peers);
+    }
+    Ok(published.len())
 }
 
 /// Clear the peer cache (called on logout)

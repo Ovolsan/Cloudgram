@@ -355,17 +355,12 @@ pub async fn client(
     Ok(client)
 }
 
+/// Display name of a folder channel under the active title template.
 pub fn folder_display_name(title: &str) -> String {
-    title
-        .replace(" [TD]", "")
-        .replace(" [td]", "")
-        .replace("[TD]", "")
-        .replace("[td]", "")
-        .trim()
-        .to_string()
+    crate::folder_template::display_name_lenient(title)
 }
 
-/// Walk the account's dialogs for Telegram Drive folders. A failed walk is an
+/// Walk the account's dialogs for Cloudgram folders. A failed walk is an
 /// error rather than a shorter list.
 pub async fn discover_folders(
     account: &AccountGuard,
@@ -375,20 +370,21 @@ pub async fn discover_folders(
     account.validate().map_err(CatalogError::Account)?;
     let mut folders = Vec::new();
     let mut discovered = HashMap::new();
+    let template = crate::folder_template::current();
+    let mut budget = crate::dialog_scan::RetryBudget::interactive();
     let mut dialogs = client.iter_dialogs();
-    while let Some(dialog) = dialogs
-        .next()
+    while let Some(dialog) = crate::dialog_scan::next_dialog(&mut dialogs, &mut budget)
         .await
-        .map_err(|error| CatalogError::Remote(error.to_string()))?
+        .map_err(CatalogError::Remote)?
     {
         if let Peer::Channel(ref channel) = dialog.peer {
             let id = channel.raw.id;
             discovered.insert(id, dialog.peer.clone());
-            if channel.raw.title.to_lowercase().contains("[td]") {
+            if let Some(name) = template.display_name(&channel.raw.title) {
                 let username = channel.raw.username.clone();
                 folders.push(FolderMetadata {
                     id,
-                    name: folder_display_name(&channel.raw.title),
+                    name,
                     parent_id: None,
                     is_public: username.is_some(),
                     username,
@@ -454,7 +450,7 @@ pub async fn discover_folders(
     Ok(folders)
 }
 
-/// Saved Messages followed by every Telegram Drive folder.
+/// Saved Messages followed by every Cloudgram folder.
 pub async fn folders(
     account: &AccountGuard,
     state: &TelegramState,

@@ -933,112 +933,148 @@ async fn scan_folders(
     let layout_scope = Some((account.root.clone(), Some(account.owner)));
     let scope_for_known = layout_scope.clone();
     let known_account = account.clone();
-    let known_folder_ids = crate::db::with_connection(db_pool.inner().clone(), move |connection| {
+    // Persisted folders: known channels stay folders even when their title no
+    // longer matches the template, and a partial walk merges with these rows
+    // instead of dropping them.
+    let known_folders = crate::db::with_connection(db_pool.inner().clone(), move |connection| {
         known_account.validate()?;
         crate::commands::folder_groups::prepare_layout(connection, scope_for_known.as_ref())?;
         let mut statement = connection
-            .prepare("SELECT channel_id FROM folder_metadata")
+            .prepare("SELECT channel_id, name, username, is_public FROM folder_metadata")
             .map_err(|error| error.to_string())?;
-        let mut ids = HashSet::new();
+        let mut rows = std::collections::HashMap::new();
         while statement.next().map_err(|error| error.to_string())? == sqlite::State::Row {
-            ids.insert(
-                statement
-                    .read::<i64, _>(0)
-                    .map_err(|error| error.to_string())?,
+            let id = statement
+                .read::<i64, _>(0)
+                .map_err(|error| error.to_string())?;
+            let name = statement
+                .read::<Option<String>, _>(1)
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let username = statement.read::<Option<String>, _>(2).ok().flatten();
+            let is_public = statement.read::<i64, _>(3).unwrap_or(0) != 0;
+            rows.insert(
+                id,
+                FolderMetadata {
+                    id,
+                    name,
+                    parent_id: None,
+                    username,
+                    is_public,
+                    group_id: None,
+                    display_order: 0,
+                },
             );
         }
-        Ok(ids)
+        Ok(rows)
     })
     .await?;
 
+    let template = crate::folder_template::current();
+    log::info!(
+        "Starting Folder Scan (title template '{}', {} known folders)...",
+        template.as_str(),
+        known_folders.len()
+    );
+
     let mut folders = Vec::new();
-    let mut dialogs = client.iter_dialogs();
     let mut legacy_candidates = Vec::new();
-    let dialog_stream = async_stream::try_stream! {
-        while let Some(dialog) = dialogs.next().await.map_err(|error| error.to_string())? {
-            yield dialog;
-        }
-    };
-
-    log::info!("Starting Folder Scan...");
-
-    let cache_len = crate::commands::utils::scan_peer_snapshot(
-        &state.peer_cache,
-        dialog_stream,
-        |dialog| {
-            let cached_peer = match &dialog.peer {
-                Peer::Channel(channel) => Some((channel.raw.id, dialog.peer.clone())),
-                Peer::User(user) => Some((user.raw.id(), dialog.peer.clone())),
-                _ => None,
-            };
-            match &dialog.peer {
-                Peer::Channel(c) => {
-                    let id = c.raw.id;
-
-                    let name = c.raw.title.clone();
-                    let access_hash = c.raw.access_hash.unwrap_or(0);
-
-                    log::debug!("[SCAN] Processing Channel: '{}' (ID: {})", name, id);
-
-                    // Strategy 1: Title
-                    if name.to_lowercase().contains("[td]") {
-                        log::info!(" -> MATCH via Title: {}", name);
-                        let display_name = name
-                            .replace(" [TD]", "")
-                            .replace(" [td]", "")
-                            .replace("[TD]", "")
-                            .replace("[td]", "")
-                            .trim()
-                            .to_string();
-                        let username = c.raw.username.clone();
-                        let is_public = username.is_some();
-                        folders.push(FolderMetadata {
-                            id,
-                            name: display_name,
-                            parent_id: None,
-                            username,
-                            is_public,
-                            group_id: None,
-                            display_order: 0,
-                        });
-                        return cached_peer;
+    let mut peers = std::collections::HashMap::new();
+    let mut budget = crate::dialog_scan::RetryBudget::interactive();
+    let mut dialogs = client.iter_dialogs();
+    let mut seen_dialogs = 0usize;
+    let mut walk_error = None;
+    loop {
+        match crate::dialog_scan::next_dialog(&mut dialogs, &mut budget).await {
+            Ok(Some(dialog)) => {
+                seen_dialogs += 1;
+                match &dialog.peer {
+                    Peer::Channel(channel) => {
+                        peers.insert(channel.raw.id, dialog.peer.clone());
+                        match classify_folder_channel(&template, &known_folders, channel) {
+                            ChannelMatch::Folder(folder) => folders.push(folder),
+                            ChannelMatch::Candidate(candidate) => legacy_candidates.push(candidate),
+                            ChannelMatch::No => {}
+                        }
                     }
-
-                    // A channel already verified and persisted by a previous scan
-                    // does not need another GetFullChannel network round trip just
-                    // because it uses the legacy About marker.
-                    if known_folder_ids.contains(&id) {
-                        let username = c.raw.username.clone();
-                        folders.push(FolderMetadata {
-                            id,
-                            name,
-                            parent_id: None,
-                            is_public: username.is_some(),
-                            username,
-                            group_id: None,
-                            display_order: 0,
-                        });
-                        return cached_peer;
+                    Peer::User(user) => {
+                        log::debug!("[SCAN] Cached User Peer: {}", user.raw.id());
+                        peers.insert(user.raw.id(), dialog.peer.clone());
                     }
-
-                    // Strategy 2: About. Unknown legacy candidates are checked in
-                    // a small bounded batch after dialog enumeration.
-                    if c.raw.creator {
-                        legacy_candidates.push((id, access_hash, name, c.raw.username.clone()));
-                    }
-                }
-                Peer::User(u) => {
-                    log::debug!("[SCAN] Cached User Peer: {}", u.raw.id());
-                }
-                peer => {
-                    log::debug!("[SCAN] Skipped Peer: {:?}", peer);
+                    peer => log::debug!("[SCAN] Skipped Peer: {:?}", peer),
                 }
             }
-            cached_peer
-        },
-        &account,
-    )
-    .await?;
+            Ok(None) => break,
+            Err(error) => {
+                walk_error = Some(error);
+                break;
+            }
+        }
+    }
+    if let Some(error) = &walk_error {
+        if seen_dialogs == 0 {
+            // Nothing was learned: report the failure and let the caller keep
+            // its last good list.
+            return Err(error.clone());
+        }
+        log::warn!(
+            "[SCAN] Dialog walk failed after {} dialogs ({}); keeping known folders",
+            seen_dialogs,
+            error
+        );
+    }
+    let reported_total = if walk_error.is_none() {
+        dialogs.total().await.ok()
+    } else {
+        None
+    };
+
+    // Safety net: walk the archive folder explicitly and admit any channel
+    // the combined walk did not reach.
+    match crate::dialog_scan::archived_channels(&client, &mut budget).await {
+        Ok((archived, archived_count)) => {
+            let mut recovered = 0usize;
+            for peer in archived {
+                let Peer::Channel(channel) = &peer else {
+                    continue;
+                };
+                if peers.contains_key(&channel.raw.id) {
+                    continue;
+                }
+                recovered += 1;
+                match classify_folder_channel(&template, &known_folders, channel) {
+                    ChannelMatch::Folder(folder) => folders.push(folder),
+                    ChannelMatch::Candidate(candidate) => legacy_candidates.push(candidate),
+                    ChannelMatch::No => {}
+                }
+                peers.insert(channel.raw.id, peer.clone());
+            }
+            log::info!(
+                "[SCAN] Archive folder: {} dialogs, {} channels missing from the main walk",
+                archived_count,
+                recovered
+            );
+        }
+        Err(error) => log::warn!("[SCAN] Archive folder walk failed: {}", error),
+    }
+
+    let complete = walk_error.is_none()
+        && reported_total.is_none_or(|total| {
+            let walked_enough = seen_dialogs >= total;
+            if !walked_enough {
+                log::warn!(
+                    "[SCAN] Dialog walk ended early ({} of {} dialogs); not pruning folders",
+                    seen_dialogs,
+                    total
+                );
+            }
+            walked_enough
+        });
+
+    let cache_len =
+        crate::commands::utils::publish_peer_snapshot(&state.peer_cache, peers, complete, &account)
+            .await?;
 
     use futures::stream::{self, StreamExt};
     let legacy_results = stream::iter(legacy_candidates.into_iter().map(
@@ -1049,21 +1085,29 @@ async fn scan_folders(
                     channel_id: id,
                     access_hash,
                 });
-                match client
-                    .invoke(&tl::functions::channels::GetFullChannel { channel })
-                    .await
+                let mut budget = crate::dialog_scan::RetryBudget::new(
+                    3,
+                    std::time::Duration::from_secs(30),
+                    std::time::Duration::from_secs(30),
+                );
+                match crate::dialog_scan::invoke_with_retry(
+                    &client,
+                    &tl::functions::channels::GetFullChannel { channel },
+                    &mut budget,
+                )
+                .await
                 {
                     Ok(tl::enums::messages::ChatFull::Full(full)) => {
                         let is_drive_folder = matches!(
                             full.full_chat,
                             tl::enums::ChatFull::Full(ref details)
-                                if details.about.contains("[telegram-drive-folder]")
+                                if details.about.contains(crate::folder_template::LEGACY_ABOUT_MARKER)
                         );
                         if is_drive_folder {
                             log::info!(" -> MATCH via About: {}", name);
                             Some(FolderMetadata {
                                 id,
-                                name,
+                                name: crate::folder_template::display_name_lenient(&name),
                                 parent_id: None,
                                 is_public: username.is_some(),
                                 username,
@@ -1075,7 +1119,7 @@ async fn scan_folders(
                         }
                     }
                     Err(error) => {
-                        log::warn!(" -> Failed to get full info: {}", error);
+                        log::warn!(" -> Failed to get full info for '{}': {}", name, error);
                         None
                     }
                 }
@@ -1087,10 +1131,24 @@ async fn scan_folders(
     .await;
     folders.extend(legacy_results.into_iter().flatten());
 
+    if !complete {
+        let mut kept = 0usize;
+        for (id, folder) in &known_folders {
+            if !folders.iter().any(|found| found.id == *id) {
+                folders.push(folder.clone());
+                kept += 1;
+            }
+        }
+        log::info!("[SCAN] Partial scan kept {} known folders unchanged", kept);
+    }
+    let mut unique = HashSet::new();
+    folders.retain(|folder| unique.insert(folder.id));
+
     log::info!(
-        "Scan complete. Found {} folders. Peer cache size: {}. Elapsed: {:?}.",
+        "Scan complete. Found {} folders. Peer cache size: {}. Complete: {}. Elapsed: {:?}.",
         folders.len(),
         cache_len,
+        complete,
         scan_started_at.elapsed()
     );
 
@@ -1099,9 +1157,56 @@ async fn scan_folders(
     let enriched = crate::db::with_connection(db_pool.inner().clone(), move |conn| {
         account.validate()?;
         crate::commands::folder_groups::prepare_layout(conn, layout_scope.as_ref())?;
-        crate::commands::folder_groups::get_enriched_folders_internal(conn, folders)
+        crate::commands::folder_groups::get_enriched_folders_with_pruning(conn, folders, complete)
     })
     .await?;
     crate::commands::search::verified_catalog(&catalog_account, &enriched)?;
     Ok(enriched)
+}
+
+enum ChannelMatch {
+    Folder(FolderMetadata),
+    /// (id, access_hash, title, username) to check for the About marker.
+    Candidate((i64, i64, String, Option<String>)),
+    No,
+}
+
+/// Decide whether a channel is a folder: by title template (creator or not),
+/// by an earlier verified scan, or, for channels the user owns or
+/// administers, by a later About-marker check.
+fn classify_folder_channel(
+    template: &crate::folder_template::FolderTemplate,
+    known: &std::collections::HashMap<i64, FolderMetadata>,
+    channel: &grammers_client::types::Channel,
+) -> ChannelMatch {
+    let raw = &channel.raw;
+    let title = raw.title.as_str();
+    log::debug!("[SCAN] Processing Channel: '{}' (ID: {})", title, raw.id);
+    let folder = |name: String| FolderMetadata {
+        id: raw.id,
+        name,
+        parent_id: None,
+        username: raw.username.clone(),
+        is_public: raw.username.is_some(),
+        group_id: None,
+        display_order: 0,
+    };
+    if let Some(name) = template.display_name(title) {
+        log::info!(" -> MATCH via Title: {}", title);
+        return ChannelMatch::Folder(folder(name));
+    }
+    // A channel already verified and persisted by a previous scan does not
+    // need another GetFullChannel round trip.
+    if known.contains_key(&raw.id) {
+        return ChannelMatch::Folder(folder(crate::folder_template::display_name_lenient(title)));
+    }
+    if raw.creator || raw.admin_rights.is_some() {
+        return ChannelMatch::Candidate((
+            raw.id,
+            raw.access_hash.unwrap_or(0),
+            title.to_string(),
+            raw.username.clone(),
+        ));
+    }
+    ChannelMatch::No
 }

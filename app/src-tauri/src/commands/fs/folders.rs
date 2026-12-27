@@ -24,8 +24,8 @@ pub async fn create_folder_inner(
         .invoke(&tl::functions::channels::CreateChannel {
             broadcast: true,
             megagroup: false,
-            title: format!("{} [TD]", name),
-            about: "Telegram Drive Storage Folder\n[telegram-drive-folder]".to_string(),
+            title: crate::folder_template::current().title_for(name),
+            about: crate::folder_template::FOLDER_ABOUT.to_string(),
             geo_point: None,
             address: None,
             for_import: false,
@@ -266,7 +266,7 @@ pub async fn rename_folder_inner(
     client
         .invoke(&tl::functions::channels::EditTitle {
             channel: input_channel,
-            title: format!("{} [TD]", new_name),
+            title: crate::folder_template::current().title_for(new_name),
         })
         .await
         .map_err(|e| format!("Failed to rename channel: {}", e))?;
@@ -379,13 +379,7 @@ pub async fn cmd_toggle_folder_visibility(
 
         // Extract channel name from the resolved peer for the return value
         let channel_name = match &peer {
-            Peer::Channel(c) => c
-                .raw
-                .title
-                .replace(" [TD]", "")
-                .replace(" [td]", "")
-                .trim()
-                .to_string(),
+            Peer::Channel(c) => crate::folder_template::display_name_lenient(&c.raw.title),
             _ => "Folder".to_string(),
         };
 
@@ -428,7 +422,7 @@ pub async fn cmd_toggle_folder_visibility(
                 }
                 None => {
                     // Auto-generate username from channel title
-                    // channel_name already has [TD] stripped above
+                    // channel_name already has the template marker stripped above
                     let mut base = channel_name
                         .clone()
                         .to_lowercase()

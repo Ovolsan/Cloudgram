@@ -361,6 +361,17 @@ pub fn get_enriched_folders_internal(
     conn: &sqlite::Connection,
     raw_folders: Vec<FolderMetadata>,
 ) -> Result<Vec<FolderMetadata>, String> {
+    get_enriched_folders_with_pruning(conn, raw_folders, true)
+}
+
+/// Merge scanned folders with local layout rows. `prune` removes rows that the
+/// scan did not return; pass `false` for a partial scan so a failed or
+/// truncated dialog walk never deletes a folder's layout.
+pub fn get_enriched_folders_with_pruning(
+    conn: &sqlite::Connection,
+    raw_folders: Vec<FolderMetadata>,
+    prune: bool,
+) -> Result<Vec<FolderMetadata>, String> {
     // 1. Fetch local folder metadata (group_id, display_order)
     let mut stmt = conn
         .prepare("SELECT channel_id, display_order, group_id FROM folder_metadata")
@@ -438,7 +449,7 @@ pub fn get_enriched_folders_internal(
 
     // 3. Prune folders that are no longer on Telegram
     let enriched_ids: std::collections::HashSet<i64> = enriched.iter().map(|f| f.id).collect();
-    for id in local_map.keys() {
+    for id in local_map.keys().filter(|_| prune) {
         if !enriched_ids.contains(id) {
             let mut delete_stmt = conn
                 .prepare("DELETE FROM folder_metadata WHERE channel_id = ?")

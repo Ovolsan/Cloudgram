@@ -68,8 +68,10 @@ fn init_com_on_worker_thread() {
 pub(crate) mod atomic_fs;
 pub mod bandwidth;
 pub mod commands;
+pub(crate) mod dialog_scan;
 pub mod error_codes;
 mod external_files;
+pub mod folder_template;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod heic;
 mod legacy_external;
@@ -884,7 +886,7 @@ fn cmd_get_system_diagnostics(app: tauri::AppHandle) -> Result<String, String> {
         let pretty = serde_json::to_string_pretty(&parsed)
             .map_err(|error| format!("Unable to format Android diagnostics: {error}"))?;
         return Ok(format!(
-            "=== Telegram Drive Diagnostics ===\n{pretty}\n=================================="
+            "=== Cloudgram Diagnostics ===\n{pretty}\n=================================="
         ));
     }
 
@@ -892,7 +894,7 @@ fn cmd_get_system_diagnostics(app: tauri::AppHandle) -> Result<String, String> {
     {
         let mut lines: Vec<String> = Vec::new();
 
-        lines.push("=== Telegram Drive Diagnostics ===".into());
+        lines.push("=== Cloudgram Diagnostics ===".into());
         lines.push(format!("Package: {}", env!("CARGO_PKG_NAME")));
         lines.push(format!("Version: {}", env!("CARGO_PKG_VERSION")));
 
@@ -1044,6 +1046,7 @@ pub fn run() {
         .setup(move |app| {
             startup_smoke::validate_profile(app.handle())?;
             app.manage(file_export::ExportJobs::default());
+            folder_template::init(app.handle());
             // Attach the log file first so every later setup failure is
             // recorded where the startup dialog can point to it.
             match app.path().app_log_dir() {
@@ -1131,7 +1134,7 @@ pub fn run() {
                                             let _ = crate::jni_cache::set_class_loader(class_loader_global);
                                         }
 
-                                        let class_name_jstr = match env.new_string("com.cameronamer.telegramdrive.MainActivity") {
+                                        let class_name_jstr = match env.new_string("com.ovolsan.cloudgram.MainActivity") {
                                             Ok(s) => Some(s),
                                             Err(e) => {
                                                 log::error!("JNI: Failed to create MainActivity class name string: {}", e);
@@ -1639,6 +1642,9 @@ pub fn run() {
             commands::webdav_settings::cmd_regenerate_webdav_token,
             commands::cmd_zip_folder,
             commands::cmd_delete_temp_zip,
+            commands::cmd_archive_for_upload,
+            folder_template::cmd_get_folder_template,
+            folder_template::cmd_set_folder_template,
             commands::cmd_apply_proxy_settings,
             commands::cmd_migrate_proxy_secret,
             api_secret::cmd_load_api_hash,

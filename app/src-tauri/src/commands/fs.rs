@@ -8,6 +8,7 @@ use grammers_client::types::Media;
 use grammers_client::InputMessage;
 use tauri::Emitter;
 
+mod archive_upload;
 mod download;
 mod folders;
 mod listing;
@@ -19,7 +20,8 @@ mod zip_upload;
 
 pub(crate) use uri_staging::*;
 pub use {
-    download::*, folders::*, listing::*, mutations::*, remote_url::*, upload::*, zip_upload::*,
+    archive_upload::*, download::*, folders::*, listing::*, mutations::*, remote_url::*, upload::*,
+    zip_upload::*,
 };
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
