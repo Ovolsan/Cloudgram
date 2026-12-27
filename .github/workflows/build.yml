@@ -1,0 +1,80 @@
+# Сборка Cloudgram для Windows (установщик NSIS) и Android (APK arm64).
+# Запускается вручную: Actions → «Сборка Cloudgram» → Run workflow.
+name: Сборка Cloudgram
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Rust
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+      - name: Пакеты npm
+        run: npm ci --no-audit --no-fund
+      - name: Сборка установщика
+        run: npx tauri build --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cloudgram-Windows
+          path: app/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+  android:
+    name: Android
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Rust
+        run: |
+          rustup show
+          rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+      - name: Пакеты npm
+        run: npm ci --no-audit --no-fund
+      - name: Android-проект
+        run: |
+          $env:NDK_HOME = $env:ANDROID_NDK_LATEST_HOME
+          npx tauri android init --ci
+          powershell -NoProfile -ExecutionPolicy Bypass -File ..\tools\android-prepare.ps1 -AppDir "$PWD"
+          npx tauri icon app-icon.svg
+      - name: Сборка APK
+        run: |
+          $env:NDK_HOME = $env:ANDROID_NDK_LATEST_HOME
+          npx tauri android build --apk --target aarch64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cloudgram-Android
+          path: app/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
