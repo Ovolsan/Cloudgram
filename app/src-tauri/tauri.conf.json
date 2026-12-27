@@ -6,14 +6,13 @@
     },
     "updater": {
       "endpoints": [
-        "https://github.com/caamer20/Telegram-Drive/releases/latest/download/latest.json",
-        "https://telegram-drive.com/updates/latest.json"
+        "https://github.com/Ovolsan/Cloudgram/releases/latest/download/latest.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUwN0I3MDBFMzQ5Nzk2M0MKUldROGxwYzBEbkI3VUwwOE13MURPOUtGWWVNTGNkaFZ3WEg0MHFoR0JMSlVjNXBwYksxWEhNMkoK"
     }
   },
-  "productName": "Telegram Drive",
-  "version": "4.7.2",
+  "productName": "Cloudgram",
+  "version": "2026.12.27",
   "identifier": "com.ovolsan.cloudgram",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -24,13 +23,15 @@
   "app": {
     "windows": [
       {
-        "title": "Telegram Drive",
-        "width": 1200,
-        "height": 800,
-        "minWidth": 1000,
-        "minHeight": 700,
+        "title": "Cloudgram",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 820,
+        "minHeight": 560,
         "dragDropEnabled": true,
-        "devtools": false
+        "devtools": false,
+        "decorations": false,
+        "shadow": true
       }
     ],
     "security": {
@@ -51,8 +52,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
-    "createUpdaterArtifacts": true,
+    "targets": [
+      "nsis"
+    ],
+    "createUpdaterArtifacts": false,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -65,6 +68,15 @@
     },
     "android": {
       "minSdkVersion": 24
+    },
+    "windows": {
+      "nsis": {
+        "languages": [
+          "Russian",
+          "English"
+        ],
+        "installMode": "currentUser"
+      }
     }
   }
 }

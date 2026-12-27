@@ -1,6 +1,9 @@
 import { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, RotateCcw, Globe, Key, Check, Shield, Gauge, Link, Info, Palette, Search, Bug, FolderSync } from 'lucide-react';
+import { X, RotateCcw, Globe, Check, Shield, Gauge, Link, Info, Palette, Search, Bug, FolderSync, Brush, LayoutDashboard, AppWindow, FolderTree } from 'lucide-react';
+import { AppearanceSettings, FilesSettings, LayoutSettings, WindowSettings } from '../../../cloudgram/CloudgramSettings';
+import { tr } from '../../../cloudgram/strings';
+import { hasDesktopWindow } from '../../../cloudgram/platform';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { useSupporter } from '../../../context/SupporterContext';
@@ -32,7 +35,8 @@ const ProxySettingsTab = lazy(() => import('./settings/SettingsTabs/ProxySetting
 const VpnSettingsTab = lazy(() => import('./settings/SettingsTabs/VpnSettingsTab'));
 const SettingsControlSearch = lazy(() => import('./settings/SettingsControlSearch'));
 
-export type SettingsTab = 'general' | 'privacy' | 'license' | 'advanced' | 'webdav' | 'themes' | 'proxy' | 'vpn' | 'encryption' | 'sharing' | 'sync' | 'about';
+export type SettingsTab = 'general' | 'privacy' | 'license' | 'advanced' | 'webdav' | 'themes' | 'proxy' | 'vpn' | 'encryption' | 'sharing' | 'sync' | 'about'
+    | 'cg_appearance' | 'cg_layout' | 'cg_window' | 'cg_files';
 
 export function SettingsModal(props: SettingsModalProps) {
     return <OwnedSettingsModal key={props.ownerId ?? 'signed-out'} {...props} />;
@@ -43,17 +47,18 @@ function OwnedSettingsModal({ ownerId, isOpen, onClose, initialTab = 'general', 
     const { reducedMotion, transition } = useMotionPolicy();
     const { t } = useTranslation();
     const { status: supporterStatus } = useSupporter();
-    const tabLabel = (tab: SettingsTab) => tab === 'license'
+    const cgLabels: Partial<Record<SettingsTab, string>> = { cg_appearance: tr('tabAppearance'), cg_layout: tr('tabLayout'), cg_window: tr('tabWindow'), cg_files: tr('tabFiles') };
+    const tabLabel = (tab: SettingsTab) => cgLabels[tab] ?? (tab === 'license'
         ? t(supporterStatus.ad_free ? 'supporter_license.purchased_title' : 'supporter_license.nav_title')
-        : t(`settings.tab_${tab}`);
+        : t(`settings.tab_${tab}`));
     const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
     const [settingsSearch, setSettingsSearch] = useState('');
     const categoryGroups = [
-        [t('ui_copy.nav_essentials'), [['general', Globe, 'General transfers language updates'], ['themes', Palette, 'Appearance colors themes']] as const],
+        [t('ui_copy.nav_essentials'), [['general', Globe, 'General transfers language updates'], ['cg_files', FolderTree, 'Channels template archive tags каналы шаблон архив теги'], ['themes', Palette, 'Appearance colors themes'], ['cg_appearance', Brush, 'Colors font оформление цвета шрифт'], ['cg_layout', LayoutDashboard, 'Layout buttons panels расположение кнопки панели'], ...(hasDesktopWindow ? [['cg_window', AppWindow, 'Window drag always on top окно перемещение'] as const] : [])] as const],
         [t('ui_copy.nav_security'), [['privacy', Bug, 'Privacy telemetry crash reports consent'], ['encryption', Shield, 'Encryption vault security auto lock']] as const],
         [t('ui_copy.nav_connections'), [['sync', FolderSync, 'Folder sync local directories Telegram channels'], ['sharing', Link, 'Sharing links local server']] as const],
         [t('settings.tab_advanced'), [['advanced', Gauge, 'REST API proxy VPN WebDAV network integration Finder token port']] as const],
-        [t('ui_copy.nav_support'), [['license', Key, 'Supporter lifetime license ad-free ads $5 PayPal recovery purchase'], ['about', Info, 'About diagnostics version updates']] as const],
+        [t('ui_copy.nav_support'), [['about', Info, 'About diagnostics version updates']] as const],
     ] as const;
     const matchesCategory = (key: SettingsTab, keywords: string) =>
         `${key} ${keywords} ${tabLabel(key)}`.toLowerCase().includes(settingsSearch.trim().toLowerCase());
@@ -264,6 +269,10 @@ function OwnedSettingsModal({ ownerId, isOpen, onClose, initialTab = 'general', 
                                             )}
                                             {activeTab === 'encryption' && <EncryptionSettingsTab />}
                                             {activeTab === 'themes' && <ThemeSettingsTab />}
+                                            {activeTab === 'cg_appearance' && <AppearanceSettings />}
+                                            {activeTab === 'cg_layout' && <LayoutSettings onStartEditing={onClose} />}
+                                            {activeTab === 'cg_window' && <WindowSettings />}
+                                            {activeTab === 'cg_files' && <FilesSettings onRescan={() => window.dispatchEvent(new Event('cg-rescan-folders'))} />}
                                             {activeTab === 'sync' && <SyncSettingsPanel />}
                                             {activeTab === 'about' && (
                                                 <AboutSettingsTab

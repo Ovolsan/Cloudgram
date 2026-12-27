@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "Standard permissions for Telegram Drive",
+  "description": "Standard permissions for Cloudgram",
   "platforms": [
     "linux",
     "macOS",
@@ -37,6 +37,21 @@
         }
       ]
     },
-    "opener:allow-reveal-item-in-dir"
+    "opener:allow-reveal-item-in-dir",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-maximize",
+    "core:window:allow-unmaximize",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-set-position",
+    "core:window:allow-set-size",
+    "core:window:allow-outer-position",
+    "core:window:allow-outer-size",
+    "core:window:allow-inner-size",
+    "core:window:allow-scale-factor",
+    "core:window:allow-is-minimized"
   ]
 }

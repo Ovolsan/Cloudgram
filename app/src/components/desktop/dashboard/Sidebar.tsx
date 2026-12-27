@@ -131,12 +131,17 @@ interface SidebarProps {
     createFolderRequest?: number;
     activeSmartView?: SmartView | null;
     onSmartViewChange?: (view: SmartView | null) => void;
+    /** Ширина развёрнутой панели (меняется перетаскиванием края). */
+    width?: number;
+    /** С какой стороны окна стоит панель: от этого зависит линия-граница. */
+    side?: 'left' | 'right';
 }
 
 export function Sidebar({
     folders, groups = [], activeFolderId, setActiveFolderId, onDelete, onRename, onToggleVisibility, onExportInvite, onCreate,
     isSyncing, isConnected, onSync, onLogout, ownerId, bandwidth, accountingUnavailable,
-    onAssignFolderToGroup, onCreateGroup, onUpdateGroup, onDeleteGroup, createFolderRequest = 0, activeSmartView = null, onSmartViewChange
+    onAssignFolderToGroup, onCreateGroup, onUpdateGroup, onDeleteGroup, createFolderRequest = 0, activeSmartView = null, onSmartViewChange,
+    width, side = 'left',
 }: SidebarProps) {
     const [showNewFolderInput, setShowNewFolderInput] = useState(false);
     const { t } = useTranslation();
@@ -200,8 +205,8 @@ export function Sidebar({
 
     return (
         <aside
-            className="flex shrink-0 flex-col border-e border-app-border-subtle bg-app-sidebar transition-[width] duration-[var(--motion-slow)]"
-            style={{ width: settings.sidebarCollapsed ? quietMetrics.sidebarWidth.collapsed : quietMetrics.sidebarWidth.expanded }}
+            className={`cg-sidebar flex h-full shrink-0 flex-col ${side === 'left' ? 'border-e' : 'border-s'} border-app-border-subtle bg-app-sidebar`}
+            style={{ width: settings.sidebarCollapsed ? quietMetrics.sidebarWidth.collapsed : (width ?? quietMetrics.sidebarWidth.expanded) }}
             onClick={e => e.stopPropagation()}
         >
             <div className={`desktop-chrome-row bg-app-canvas ${settings.sidebarCollapsed ? 'flex-col justify-center gap-px' : 'justify-between'}`}>

@@ -33,6 +33,9 @@ echo [2/5] Android-проект уже есть, init пропускаю.
 echo [3/5] Переношу шаблон app\android в %GEN%...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0android-prepare.ps1" -AppDir "%CD%" || goto :fail
 
+echo        Значок Cloudgram для Android...
+call npx tauri icon app-icon.svg >nul || goto :fail
+
 echo [4/5] Подпись...
 if not exist "%GEN%\keystore.properties" if exist "%KEYS%" copy /y "%KEYS%" "%GEN%\keystore.properties" >nul
 if exist "%GEN%\keystore.properties" (

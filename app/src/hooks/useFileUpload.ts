@@ -20,6 +20,22 @@ import { announceSupporterValueMoment } from '../services/supporterVisibility';
 import { userFacingError } from '../services/userFacingError';
 import { invalidateFolderFileQueries } from '../services/fileListRefresh';
 import { effectiveVideoUploadMode } from '../services/videoUploadMode';
+import { uploadPrefs } from '../cloudgram/prefs';
+import { tr } from '../cloudgram/strings';
+
+/** Имя архива: один файл — его имя без расширения, несколько — имя их папки и число файлов. */
+function archiveNameFor(paths: string[]): string {
+    const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-');
+    const plain = paths.filter(path => !path.startsWith('content://'));
+    if (plain.length !== paths.length || !plain.length) return `Cloudgram ${stamp}`;
+    const parts = plain[0].split(/[\\/]/).filter(Boolean);
+    if (paths.length === 1) {
+        const base = parts[parts.length - 1] || 'archive';
+        return base.includes('.') ? base.slice(0, base.lastIndexOf('.')) || base : base;
+    }
+    const parent = parts[parts.length - 2];
+    return parent ? `${parent} (${paths.length})` : `Cloudgram ${stamp}`;
+}
 import {
     clearTerminalTransfers,
     configureDesktopTransferLimits,
@@ -581,6 +597,68 @@ export function useFileUpload(
         return stageProtectionForFiles(count, selection.mode, false, selection.protectMetadata);
     };
 
+    const queueArchived = async (paths: string[], destinationFolderId: number | null, actionOwnerId: string): Promise<number> => {
+        const name = archiveNameFor(paths);
+        // Защищённые файлы получают служебную оболочку, поэтому их тома чуть меньше предела Telegram.
+        const volumeBytes = settings.encryptionDefaultMode === 'standard' ? 2_000_000_000 : 1_990_000_000;
+        const toastId = toast.loading(tr('archiving', { name, percent: 0 }));
+        let stop: UnlistenFn | undefined;
+        try {
+            stop = await listen<{ archiveName: string; processedBytes: number; totalBytes: number }>('archive-progress', ({ payload }) => {
+                if (payload.archiveName !== name) return;
+                const percent = Math.min(100, Math.floor((payload.processedBytes * 100) / Math.max(1, payload.totalBytes)));
+                toast.loading(tr('archiving', { name, percent }), { id: toastId });
+            });
+        } catch { /* без хода упаковки */ }
+        let volumes: string[];
+        try {
+            volumes = await invoke<string[]>('cmd_archive_for_upload', { paths, archiveName: name, volumeBytes });
+        } catch (error) {
+            stop?.();
+            toast.error(`${tr('archiveFailed')}: ${userFacingError(error, t)}`, { id: toastId });
+            return 0;
+        }
+        stop?.();
+        toast.success(tr('archiveDone', { count: volumes.length }), { id: toastId });
+        const discard = () => Promise.all(volumes.map(path => invoke('cmd_delete_temp_zip', { path }).catch(() => undefined)));
+        if (!isCurrent()) { await discard(); return 0; }
+        const protection = await chooseAndStageProtection(volumes.length);
+        if (!protection) { await discard(); return 0; }
+        const items: QueueItem[] = [];
+        try {
+            for (const [index, volume] of volumes.entries()) {
+                requireCurrent();
+                let path = volume;
+                let androidStaged = false;
+                if (isAndroidPlatform) {
+                    path = await invoke<string>('cmd_stage_android_upload', { path: volume });
+                    androidStaged = true;
+                    await invoke('cmd_delete_temp_zip', { path: volume }).catch(() => undefined);
+                }
+                items.push({
+                    id: crypto.randomUUID(),
+                    ownerId: actionOwnerId,
+                    path,
+                    folderId: destinationFolderId,
+                    status: 'pending',
+                    tempZipPath: androidStaged ? undefined : volume,
+                    androidStaged: androidStaged || undefined,
+                    protection: protection[index],
+                });
+            }
+            requireCurrent();
+            await enqueueUploadItems(items);
+        } catch (error) {
+            await discard();
+            await Promise.all(items.filter(item => item.androidStaged).map(item => invoke('cmd_delete_android_staged_upload', { path: item.path }).catch(() => undefined)));
+            if (!isCurrent()) return 0;
+            toast.error(userFacingError(error, t));
+            return 0;
+        }
+        toast.info(t('notifications.uploads_queued', { count: items.length }));
+        return items.length;
+    };
+
     /** Queues a set of file paths with an explicit, non-secret protection intent. */
     const queueFiles = async (
         paths: string[],
@@ -589,6 +667,9 @@ export function useFileUpload(
     ): Promise<number> => {
         if (!paths || paths.length === 0) return 0;
         if (!isCurrent() || !actionOwnerId || ownerRef.current !== actionOwnerId) throw new Error("ACCOUNT_CHANGED");
+        // Cloudgram: выбранные и перенесённые файлы сразу упаковываются в архив (тома по 2000 МБ).
+        const alreadyArchive = paths.length === 1 && /\.(zip|7z|rar)(\.\d{3})?$/i.test(paths[0]);
+        if (uploadPrefs.get().archiveOnUpload && !alreadyArchive) return queueArchived(paths, destinationFolderId, actionOwnerId);
         const protection = await chooseAndStageProtection(paths.length);
         if (!protection) return 0;
         const preparedPaths: Array<{ path: string; androidStaged: boolean }> = [];
@@ -672,6 +753,14 @@ export function useFileUpload(
             return { queued: 0, rejected: [] };
         }
 
+        // При упаковке в архив перенесённые папки тоже принимаются: они уходят в архив целиком.
+        if (uploadPrefs.get().archiveOnUpload) {
+            const folders = validation.rejected.filter(item => item.reason === 'directory').map(item => item.path);
+            validation = {
+                accepted: [...validation.accepted, ...folders],
+                rejected: validation.rejected.filter(item => item.reason !== 'directory'),
+            };
+        }
         if (validation.rejected.length > 0) {
             toast.warning(t('notifications.drop_rejected', { count: validation.rejected.length }));
         }
@@ -714,6 +803,10 @@ export function useFileUpload(
         if (!folderPath) return;
 
         const folderName = folderPath.split('/').pop() || folderPath.split('\\').pop() || 'folder';
+        if (uploadPrefs.get().archiveOnUpload) {
+            if (actionOwnerId) await queueArchived([folderPath], destinationFolderId, actionOwnerId);
+            return;
+        }
 
         if (settings.zipFolders) {
             toast.info(`Zipping "${folderName}"...`);

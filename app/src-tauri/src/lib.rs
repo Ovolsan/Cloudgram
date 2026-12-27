@@ -1505,6 +1505,7 @@ pub fn run() {
             commands::cmd_delete_file,
             commands::cmd_download_file,
             commands::cmd_move_files,
+            commands::cmd_copy_files,
             #[cfg(desktop)]
             multipart::cmd_copy_multipart,
             #[cfg(desktop)]

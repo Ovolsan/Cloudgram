@@ -15,6 +15,7 @@ import { requestFileOrganization } from '../../../services/workspace';
 import { EncryptionBadge } from '../../shared/EncryptionBadge';
 import { describeFileActions } from './fileActionDescriptors';
 import { FileListItem, fileListColumns } from './FileListItem';
+import { TagChips } from '../../../cloudgram/TagUi';
 
 interface FileCardProps {
     file: TelegramFile;
@@ -31,6 +32,10 @@ interface FileCardProps {
     onToggleSelection?: () => void;
     selectedIds?: number[];
     disableDrag?: boolean;
+    /** Двойной щелчок открывает файл или папку. */
+    onOpen?: () => void;
+    /** Панель, в которой показан файл: одна папка может быть открыта в обеих панелях. */
+    dragScope?: string;
 }
 
 // Check if file is an image type that can have a thumbnail
@@ -40,7 +45,7 @@ function hasThumbnail(filename: string): boolean {
 }
 
 
-export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSelected, onClick, onContextMenu, activeFolderId, grid, onToggleFavorite, onToggleSelection, selectedIds, disableDrag = false }: FileCardProps) {
+export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSelected, onClick, onContextMenu, activeFolderId, grid, onToggleSelection, selectedIds, disableDrag = false, onOpen, dragScope = '' }: FileCardProps) {
     const { t, i18n } = useTranslation();
     const name = sanitizeDisplayName(file.name);
     const sourceFolderId = sourceFolder(file, activeFolderId ?? null);
@@ -64,16 +69,16 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
         setNodeRef: setDraggableNodeRef,
         isDragging,
     } = useDraggable({
-        id: `telegram-file-${file.folder_id ?? 'home'}-${file.id}`,
+        id: `${dragScope}telegram-file-${file.folder_id ?? 'home'}-${file.id}`,
         disabled: isFolder || disableDrag,
-        data: { kind: 'telegram-files', fileIds, label: name },
+        data: { kind: 'telegram-files', fileIds, label: name, sourceFolderId: sourceFolderId, pane: dragScope },
     });
     const {
         setNodeRef: setDroppableNodeRef,
         isOver,
         active: dragActive,
     } = useDroppable({
-        id: `content-folder-${file.id}`,
+        id: `${dragScope}content-folder-${file.id}`,
         disabled: !isFolder,
         data: { kind: 'content-folder', folderId: file.id },
     });
@@ -123,9 +128,10 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
 
     const dateLabel = useMemo(() => {
         const date = Date.parse(file.created_at || '');
-        return Number.isFinite(date)
-            ? new Date(date).toLocaleDateString(i18n.resolvedLanguage, { month: 'short', day: 'numeric', year: grid ? undefined : 'numeric' })
-            : file.created_at || '';
+        if (!Number.isFinite(date)) return file.created_at || '';
+        return grid
+            ? new Date(date).toLocaleDateString(i18n.resolvedLanguage, { month: 'short', day: 'numeric' })
+            : new Date(date).toLocaleString(i18n.resolvedLanguage, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
     }, [file.created_at, i18n.resolvedLanguage, grid]);
     const size = file.is_multipart && !showParts ? 'TDMP1' : file.sizeStr;
     const icon = (className: string) => isFolder
@@ -134,7 +140,7 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
             ? <Lock className={`${className} text-app-accent`} />
             : <FileTypeIcon filename={file.name} className={className} />;
 
-    const art = thumbnail ? (
+    const art = thumbnail && grid ? (
         <>
             {!thumbnailReady && <Skeleton className="absolute inset-0 rounded-none" />}
             <img
@@ -158,7 +164,11 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
         </>
     ) : thumbnailLoading && canLoadThumbnail ? (
         <Skeleton className="h-full w-full" />
-    ) : icon(grid ? 'file-cover-symbol max-h-full max-w-full' : 'h-5 w-5');
+    ) : icon(grid ? 'file-cover-symbol max-h-full max-w-full' : 'h-4 w-4');
+    const tagTarget = file.type === 'folder'
+        ? { kind: 'folder' as const, folderId: file.id }
+        : { kind: 'file' as const, folderId: sourceFolderId, messageId: file.id, name: file.name, size: file.size };
+    const tags = <TagChips target={tagTarget} max={grid ? 2 : 3} />;
 
     const badges = (
         <>
@@ -179,16 +189,8 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
     const video = previewName && <VideoMetaBadge metadata={videoMeta} isLoading={videoMetaLoading} />;
     const menu = (
         <button type="button" onClick={onContextMenu} aria-label={t('workspace.file_actions', { name })}
-            className="quiet-control flex h-7 w-7 shrink-0 items-center justify-center text-app-text-secondary hover:text-app-text">
+            className={`quiet-control flex ${grid ? 'h-7 w-7' : 'h-5 w-6'} shrink-0 items-center justify-center text-app-text-secondary hover:text-app-text`}>
             <MoreHorizontal className="h-4 w-4" />
-        </button>
-    );
-    const favorite = !grid && !isFolder && onToggleFavorite && (
-        <button type="button" aria-pressed={!!file.is_favorite} aria-label={t('workspace.favorite_file', { name })}
-            title={t(file.is_favorite ? 'navigation_copy.favorite_remove' : 'navigation_copy.favorite_add')}
-            onClick={e => { e.stopPropagation(); onToggleFavorite(); }}
-            className="quiet-control flex h-7 w-7 items-center justify-center text-app-text-secondary hover:text-app-warning">
-            <Star className={`h-4 w-4 ${file.is_favorite ? 'fill-current text-amber-400' : ''}`} />
         </button>
     );
     const pin = file.is_pinned && (
@@ -212,7 +214,7 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
             data-file-row={!grid || undefined}
             className={`group relative h-full min-w-0 cursor-pointer transition-colors ${grid
                 ? 'file-card-container flex flex-col overflow-hidden rounded-container border'
-                : fileListColumns + ' border-b'}
+                : fileListColumns + ' cg-row border-b'}
                 ${isSelected || isFileDragOver ? 'border-app-accent bg-app-selected ring-1 ring-inset ring-app-accent'
                     : grid ? 'border-app-border bg-app-surface hover:border-app-accent/45' : 'border-app-border-subtle hover:bg-app-hover'}`}
             style={{ opacity: isDragging ? 0.45 : undefined }}
@@ -224,6 +226,7 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
             aria-label={name}
             onContextMenu={onContextMenu}
             onClick={onClick}
+            onDoubleClick={onOpen ? event => { event.stopPropagation(); onOpen(); } : undefined}
         >
             {grid ? (
                 <>
@@ -256,6 +259,7 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
                                 {badges}
                                 {dateLabel && <span className="truncate" title={file.created_at}>· {dateLabel}</span>}
                             </div>
+                            {tags}
                         </div>
                         {menu}
                     </div>
@@ -267,8 +271,8 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
                     </div>
                 </>
             ) : (
-                <FileListItem file={file} name={name} size={size} date={dateLabel} art={art}
-                    badges={<>{pin}{badges}{video}</>} actions={<>{favorite}{menu}</>} />
+                <FileListItem file={file} name={name} size={isFolder ? '' : size} date={dateLabel} art={art} tags={tags}
+                    badges={<>{pin}{file.is_favorite && <Star className="h-3 w-3 fill-current text-amber-400" />}{badges}{video}</>} actions={menu} />
             )}
         </div>
     );

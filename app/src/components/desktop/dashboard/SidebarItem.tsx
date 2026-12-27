@@ -1,6 +1,9 @@
 import { sanitizeDisplayName } from '../../../utils/displayName';
-import { createPortal } from 'react-dom';
-import { MoreVertical, Globe, Pencil, Trash2, EyeOff, Eye, Link } from 'lucide-react';
+import { useState } from 'react';
+import { MoreVertical, Globe, Pencil, Trash2, EyeOff, Eye, Link, FolderOpen, Columns2, Tag, Layers } from 'lucide-react';
+import { RadialMenu } from '../../../cloudgram/RadialMenu';
+import { TagChips, TagDialog } from '../../../cloudgram/TagUi';
+import { tr } from '../../../cloudgram/strings';
 import { useTranslation } from 'react-i18next';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -62,9 +65,9 @@ export function SidebarItem({
     } : undefined;
 
     const hasFolderActions = onDelete && folderId !== null;
+    const [tagging, setTagging] = useState(false);
     const {
         menuPosition,
-        menuRef,
         triggerRef,
         openFromTrigger,
         openFromContextMenu,
@@ -105,6 +108,7 @@ export function SidebarItem({
                 style={color ? { color } : undefined}
             />
             {!collapsed && <span className="flex-1 truncate text-start"><bdi dir="auto">{label}</bdi></span>}
+            {!collapsed && folderId !== null && <TagChips target={{ kind: 'folder', folderId }} max={2} />}
             {isFileDragOver && dragCount > 1 && (
                 <span className="flex-shrink-0 px-1.5 py-0.5 bg-telegram-primary text-white text-[10px] font-bold rounded-full leading-none min-w-[18px] text-center">
                     {dragCount}
@@ -128,96 +132,23 @@ export function SidebarItem({
                 </button>
             )}
 
-            {/* Folder Context Menu */}
-            {menuPosition && createPortal((
-                <div
-                    ref={menuRef}
-                    className="quiet-menu fixed z-[300] flex max-h-[calc(100dvh-1rem)] min-w-[232px] max-w-sm flex-col gap-1 overflow-y-auto break-words p-1.5 animate-in fade-in duration-100 [&>*]:shrink-0"
-                    style={{ left: menuPosition.x, top: menuPosition.y }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => e.stopPropagation()}
-                    onContextMenu={(e) => e.preventDefault()}
-                >
-                    <div className="mb-1 max-w-[216px] truncate border-b border-app-border-subtle px-3 py-2.5 text-ui font-medium text-app-text-secondary">
-                        <bdi dir="auto">{label}</bdi>
-                    </div>
-
-                    {onRename && (
-                        <button
-                            onClick={() => runAndClose(onRename)}
-                            className="quiet-menu-item min-h-10 gap-3 px-3 py-2"
-                        >
-                            <Pencil className="w-4 h-4 text-blue-400" />
-                            {t('files.rename')}
-                        </button>
-                    )}
-
-                    {onToggleVisibility && (
-                        <button
-                            onClick={() => runAndClose(onToggleVisibility)}
-                            className="quiet-menu-item min-h-10 gap-3 px-3 py-2"
-                        >
-                            {isPublic ? (
-                                <>
-                                    <EyeOff className="w-4 h-4 text-amber-400" />
-                                    {t('files.make_private')}
-                                </>
-                            ) : (
-                                <>
-                                    <Eye className="w-4 h-4 text-emerald-400" />
-                                    {t('files.make_public')}
-                                </>
-                            )}
-                        </button>
-                    )}
-
-                    {onExportInvite && (
-                        <button
-                            onClick={() => runAndClose(onExportInvite)}
-                            className="quiet-menu-item min-h-10 gap-3 px-3 py-2"
-                        >
-                            <Link className="w-4 h-4 text-telegram-primary" />
-                            {t('files.copy_link')}
-                        </button>
-                    )}
-
-                    {onAssignFolderToGroup && folderId !== null && groups && groups.length > 0 && (
-                        <>
-                            <div className="my-1.5 h-px bg-telegram-border" />
-                            <div className="px-3 py-1.5 text-badge font-medium text-app-text-tertiary">
-                                {t('files.move_to_group')}
-                            </div>
-                            <button
-                                onClick={() => runAndClose(() => onAssignFolderToGroup(folderId, null))}
-                                className="quiet-menu-item min-h-10 gap-3 px-3 py-2 text-metadata"
-                            >
-                                <span className="w-1.5 h-1.5 rounded-full bg-telegram-subtext" />
-                                {t('common.unassigned')}
-                            </button>
-                            {groups.map(group => (
-                                <button
-                                    key={group.id}
-                                    onClick={() => runAndClose(() => onAssignFolderToGroup(folderId, group.id))}
-                                    className="quiet-menu-item min-h-10 gap-3 px-3 py-2 text-metadata"
-                                >
-                                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: group.color_hex }} />
-                                    <bdi dir="auto">{sanitizeDisplayName(group.name)}</bdi>
-                                </button>
-                            ))}
-                        </>
-                    )}
-
-                    <div className="my-1.5 h-px bg-telegram-border" />
-
-                    <button
-                        onClick={() => runAndClose(onDelete)}
-                        className="quiet-menu-item min-h-10 gap-3 px-3 py-2 text-app-danger hover:bg-app-danger/10"
-                    >
-                        <Trash2 className="w-4 h-4" />
-                        {t('files.delete')}
-                    </button>
-                </div>
-            ), document.body)}
+            {/* Круговое меню папки */}
+            {menuPosition && (
+                <RadialMenu x={menuPosition.x} y={menuPosition.y} title={label} onClose={() => runAndClose()} items={[
+                    { id: 'open', label: tr('open'), icon: <FolderOpen className="h-4 w-4" />, onSelect: onClick },
+                    ...(folderId !== null ? [{ id: 'pane', label: tr('secondPane'), icon: <Columns2 className="h-4 w-4" />, onSelect: () => window.dispatchEvent(new CustomEvent('cg-open-in-pane', { detail: { folderId } })) }] : []),
+                    ...(onRename ? [{ id: 'rename', label: t('files.rename'), icon: <Pencil className="h-4 w-4" />, onSelect: onRename }] : []),
+                    ...(folderId !== null ? [{ id: 'tags', label: tr('tags'), icon: <Tag className="h-4 w-4" />, onSelect: () => setTagging(true) }] : []),
+                    ...(onToggleVisibility ? [{ id: 'visibility', label: isPublic ? t('files.make_private') : t('files.make_public'), icon: isPublic ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />, onSelect: onToggleVisibility }] : []),
+                    ...(onExportInvite ? [{ id: 'invite', label: t('files.copy_link'), icon: <Link className="h-4 w-4" />, onSelect: onExportInvite }] : []),
+                    ...(onAssignFolderToGroup && folderId !== null && groups.length > 0 ? [
+                        { id: 'group-none', label: `${t('files.move_to_group')}: ${t('common.unassigned')}`, icon: <Layers className="h-4 w-4" />, onSelect: () => onAssignFolderToGroup(folderId, null) },
+                        ...groups.map(group => ({ id: `group-${group.id}`, label: `${t('files.move_to_group')}: ${sanitizeDisplayName(group.name)}`, icon: <span className="cg-dot" style={{ background: group.color_hex }} />, onSelect: () => onAssignFolderToGroup(folderId, group.id) })),
+                    ] : []),
+                    ...(onDelete ? [{ id: 'delete', label: t('files.delete'), icon: <Trash2 className="h-4 w-4" />, danger: true, onSelect: onDelete }] : []),
+                ]} />
+            )}
+            {tagging && folderId !== null && <TagDialog targets={[{ kind: 'folder', folderId }]} title={tr('tagsFor', { name: label })} onClose={() => setTagging(false)} />}
         </div>
     )
 }

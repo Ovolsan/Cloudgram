@@ -31,8 +31,8 @@ function parseHex(color: string): [number, number, number] | null {
 
 // Base tokens from App.css, with opaque equivalents for the quiet separators.
 const dark: ThemeColorPalette = {
-  bg: '#101114', surface: '#1b1c20', primary: '#2aabee', secondary: '#63a9ff',
-  text: '#f7f7f5', subtext: '#b2b3ba', border: '#323336', hover: '#28282c',
+  bg: '#111214', surface: '#18191c', primary: '#5aa9ff', secondary: '#5aa9ff',
+  text: '#e6e6e9', subtext: '#9a9ba3', border: '#2c2e33', hover: '#2a2c31',
 };
 const light: ThemeColorPalette = {
   bg: '#f5f5f2', surface: '#fbfbf9', primary: '#0e78ad', secondary: '#2479c8',

@@ -651,3 +651,75 @@ pub async fn cmd_move_files(
     .map_err(|error| error.message)?;
     Ok(true)
 }
+
+/// Copies ordinary (unprotected, single-message) files to another folder by
+/// forwarding them. The originals stay where they are.
+#[tauri::command]
+pub async fn cmd_copy_files(
+    message_ids: Vec<i32>,
+    source_folder_id: Option<i64>,
+    target_folder_id: Option<i64>,
+    state: State<'_, TelegramState>,
+    app: tauri::AppHandle,
+    owner_id: Option<String>,
+) -> Result<usize, String> {
+    let account = file_mutation_account(&app, owner_id.as_deref())?;
+    if source_folder_id == target_folder_id {
+        return Err("[COPY_SAME_FOLDER] Choose a different destination".into());
+    }
+    let mut seen = std::collections::HashSet::new();
+    if message_ids.is_empty() || message_ids.iter().any(|id| *id <= 0 || !seen.insert(*id)) {
+        return Err("[INVALID_FILE_IDS] Select distinct valid message IDs".into());
+    }
+    let client = state
+        .client
+        .lock()
+        .await
+        .clone()
+        .ok_or("Client not connected")?;
+    account.validate_client(&client).await?;
+    let src = resolve_peer(&client, source_folder_id, &state.peer_cache).await?;
+    account.validate()?;
+    let dst = resolve_peer(&client, target_folder_id, &state.peer_cache).await?;
+    if src.id() == dst.id() {
+        return Err("[COPY_SAME_FOLDER] Choose a different destination".into());
+    }
+    let mut copied = 0;
+    for batch in message_ids.chunks(100) {
+        account.validate()?;
+        let messages = mutation_messages(&client, &src, batch).await?;
+        if messages.len() != batch.len() {
+            return Err("[FETCH_ERROR] Incomplete source lookup".into());
+        }
+        for (id, message) in batch.iter().zip(&messages) {
+            let message = message
+                .as_ref()
+                .filter(|m| m.id() == *id && m.peer_ref().id == src.id())
+                .ok_or("[MESSAGE_NOT_FOUND] Refresh the source folder")?;
+            let media = message
+                .media()
+                .ok_or("[MESSAGE_NOT_FOUND] File has no media")?;
+            let record = resolve_remote_envelope(
+                &account,
+                &client,
+                source_folder_id,
+                *id,
+                &media,
+                message.text(),
+            )
+            .await?;
+            if record.is_some() {
+                return Err(
+                    "[COPY_PROTECTED_UNSUPPORTED] Protected files can only be moved, not copied"
+                        .into(),
+                );
+            }
+        }
+        let replies = forward(&client, &src, &dst, batch).await;
+        crate::file_inventory::changed(&account, target_folder_id, &[])?;
+        let forwarded = replies?;
+        verify_forwarded_messages(batch, &forwarded)?;
+        copied += batch.len();
+    }
+    Ok(copied)
+}

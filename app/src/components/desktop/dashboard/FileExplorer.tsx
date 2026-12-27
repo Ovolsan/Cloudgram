@@ -11,6 +11,10 @@ import { ContextMenu } from './ContextMenu';
 import { fileListColumns } from './FileListItem';
 import { Skeleton } from '../../ui';
 import { quietMetrics } from '../../../design/contracts';
+import { useDroppable } from '@dnd-kit/core';
+import { RadialMenu, type RadialItem } from '../../../cloudgram/RadialMenu';
+import { isAndroid } from '../../../cloudgram/platform';
+import { tr } from '../../../cloudgram/strings';
 
 export type SortField = 'name' | 'size' | 'date';
 export type SortDirection = 'asc' | 'desc';
@@ -18,8 +22,8 @@ export type SortDirection = 'asc' | 'desc';
 const GRID_GAP = quietMetrics.fileGrid.gap;
 const MIN_CARD_WIDTH = quietMetrics.fileGrid.minimumCardWidth;
 const MIN_CARD_HEIGHT = quietMetrics.fileGrid.minimumCardHeight;
-// Give the preview in each list row the same space as our touch targets.
-const LIST_ROW_HEIGHT = quietMetrics.listRowHeight.touch;
+// Таблица как в файловом менеджере: плотные строки на компьютере, крупнее под палец на Android.
+const LIST_ROW_HEIGHT = isAndroid ? quietMetrics.listRowHeight.touch : 28;
 
 interface FileExplorerProps {
     files: TelegramFile[];
@@ -49,6 +53,15 @@ interface FileExplorerProps {
     onTogglePinned?: (file: TelegramFile) => void;
     syncProgress?: { active: boolean; count: number };
     selectionDisabled?: boolean;
+    onTags?: (file: TelegramFile) => void;
+    onCopyLink?: (file: TelegramFile) => void;
+    onCopyToPane?: (file: TelegramFile) => void;
+    onMoveToPane?: (file: TelegramFile) => void;
+    /** Пункты кругового меню по щелчку правой кнопкой на пустом месте. */
+    backgroundMenu?: RadialItem[];
+    /** Номер папки, которую показывает панель: туда перетаскиваются файлы. */
+    dropFolderId?: number | null;
+    dropId?: string;
 }
 
 
@@ -72,9 +85,17 @@ function useGridWidth(container: HTMLDivElement | null) {
 export function FileExplorer({
     files, loading, showEmptyFolder = true, error, viewMode, selectedIds, activeFolderId,
     onFileClick, onDelete, onDownload, onPreview, onManualUpload, onFolderUpload, showFolderUpload, onToggleSelection, onShare, onRename, onFileMove,
-    folders, cardScale, sortField, sortDirection, onSortChange, onToggleFavorite, onTogglePinned, syncProgress, selectionDisabled = false
+    folders, cardScale, sortField, sortDirection, onSortChange, onToggleFavorite, onTogglePinned, syncProgress, selectionDisabled = false,
+    onTags, onCopyLink, onCopyToPane, onMoveToPane, backgroundMenu, dropFolderId, dropId = 'pane-main',
 }: FileExplorerProps) {
     const [contextMenu, setContextMenu] = useState<{ x: number; y: number; file: TelegramFile } | null>(null);
+    const [backgroundAt, setBackgroundAt] = useState<{ x: number; y: number } | null>(null);
+    const { setNodeRef: setDropRef, isOver: dropOver, active: dropActive } = useDroppable({
+        id: dropId,
+        disabled: dropFolderId === undefined,
+        data: { kind: 'content-folder', folderId: dropFolderId ?? null, pane: dropId },
+    });
+    const paneDropOver = dropOver && dropActive?.data.current?.kind === 'telegram-files';
     const { t } = useTranslation();
     const { settings } = useSettings();
 
@@ -127,10 +148,13 @@ export function FileExplorer({
     }, [onPreview, sortedFiles]);
 
     const items = useMemo(() => {
-        const entries: (TelegramFile | 'upload' | 'upload-folder')[] = [...sortedFiles, 'upload'];
-        if (showFolderUpload) entries.push('upload-folder');
+        const entries: (TelegramFile | 'upload' | 'upload-folder')[] = [...sortedFiles];
+        if (grid) {
+            entries.push('upload');
+            if (showFolderUpload) entries.push('upload-folder');
+        }
         return entries;
-    }, [sortedFiles, showFolderUpload]);
+    }, [sortedFiles, showFolderUpload, grid]);
 
     const virtualizer = useVirtualizer({
         count: Math.ceil(items.length / columns),
@@ -190,17 +214,24 @@ export function FileExplorer({
     if (files.length === 0) {
         if (!showEmptyFolder) return null;
         return (
-            <div className="flex-1 overflow-auto p-3">
+            <div ref={setDropRef} className={`flex-1 overflow-auto p-3 ${paneDropOver ? 'cg-drop-over' : ''}`}
+                onContextMenu={backgroundMenu ? event => { event.preventDefault(); setBackgroundAt({ x: event.clientX, y: event.clientY }); } : undefined}>
                 <EmptyState onUpload={onManualUpload} />
+                {backgroundAt && backgroundMenu && <RadialMenu x={backgroundAt.x} y={backgroundAt.y} items={backgroundMenu} onClose={() => setBackgroundAt(null)} />}
             </div>
         );
     }
 
     return (
         <div
-            ref={setContainer}
+            ref={node => { setContainer(node); setDropRef(node); }}
             data-testid="file-explorer"
-            className="custom-scrollbar flex-1 overflow-auto px-3 py-4 lg:px-5"
+            className={`cg-files custom-scrollbar flex-1 overflow-auto ${grid ? 'px-3 py-3' : 'p-0'} ${paneDropOver ? 'cg-drop-over' : ''}`}
+            onContextMenu={backgroundMenu ? event => {
+                if ((event.target as HTMLElement).closest('[role="group"]')) return;
+                event.preventDefault();
+                setBackgroundAt({ x: event.clientX, y: event.clientY });
+            } : undefined}
         >
             {syncProgress?.active && syncProgress.count > 0 && (
                 <div className="sticky top-0 z-10 mx-auto mb-3 flex w-fit items-center gap-2 rounded-full border border-app-accent/20 bg-app-surface-raised px-3 py-1.5 text-xs text-app-text-secondary shadow-lg" role="status" aria-live="polite">
@@ -209,14 +240,14 @@ export function FileExplorer({
                 </div>
             )}
             {!grid && (
-                <div className={`${fileListColumns} h-8 border-b border-app-border text-metadata font-medium text-app-text-secondary select-none`}>
+                <div className={`${fileListColumns} cg-list-head sticky top-0 z-[5] h-7 border-b border-app-border text-metadata font-medium text-app-text-secondary select-none`}>
                     <div aria-hidden="true" />
-                    {(['name', 'size', 'date'] as const).map(field => (
-                        <button key={field} onClick={() => onSortChange(field)}
-                            className={`items-center gap-1 transition-colors hover:text-app-text ${field === 'name' ? 'flex' : 'hidden justify-end md:flex'}`}>
-                            {t(`common.${field}`)} <SortIcon field={field} />
-                        </button>
-                    ))}
+                    <button onClick={() => onSortChange('name')} className="flex items-center gap-1 hover:text-app-text">{tr('name')} <SortIcon field="name" /></button>
+                    <div className="cg-c-type">{tr('type')}</div>
+                    <button onClick={() => onSortChange('size')} className="flex items-center justify-end gap-1 hover:text-app-text">{tr('size')} <SortIcon field="size" /></button>
+                    <button onClick={() => onSortChange('date')} className="cg-c-date flex items-center justify-end gap-1 hover:text-app-text">{tr('date')} <SortIcon field="date" /></button>
+                    <div className="cg-c-tags">{tr('tags')}</div>
+                    <div aria-hidden="true" />
                 </div>
             )}
             <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
@@ -267,6 +298,11 @@ export function FileExplorer({
                                         onToggleFavorite={onToggleFavorite ? () => onToggleFavorite(file) : undefined}
                                         selectedIds={selectedIds}
                                         disableDrag={selectionDisabled}
+                                        dragScope={`${dropId}:`}
+                                        onOpen={() => {
+                                            if (file.type === 'folder') onFileClick({ preventDefault: () => { }, stopPropagation: () => { } } as React.MouseEvent, file, sortedFiles);
+                                            else handlePreviewRequest(file);
+                                        }}
                                     />
                                 );
                             })}
@@ -319,8 +355,13 @@ export function FileExplorer({
                         onTogglePinned(contextMenu.file);
                         setContextMenu(null);
                     } : undefined}
+                    onTags={onTags ? () => onTags(contextMenu.file) : undefined}
+                    onCopyLink={onCopyLink ? () => onCopyLink(contextMenu.file) : undefined}
+                    onCopyToPane={onCopyToPane ? () => onCopyToPane(contextMenu.file) : undefined}
+                    onMoveToPane={onMoveToPane ? () => onMoveToPane(contextMenu.file) : undefined}
                 />
             )}
+            {backgroundAt && backgroundMenu && <RadialMenu x={backgroundAt.x} y={backgroundAt.y} items={backgroundMenu} onClose={() => setBackgroundAt(null)} />}
         </div>
     )
 }

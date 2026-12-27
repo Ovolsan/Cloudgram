@@ -12,8 +12,9 @@ interface SupporterVisibilityStatus {
   checkout_pending?: boolean;
 }
 
-export function shouldShowSponsorContent(status: SupporterVisibilityStatus): boolean {
-  return status.state !== 'loading' && !status.ad_free;
+/** Cloudgram не показывает рекламу. */
+export function shouldShowSponsorContent(_status: SupporterVisibilityStatus): boolean {
+  return false;
 }
 
 export function sponsorAdCooldownRemaining(

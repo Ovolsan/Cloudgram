@@ -609,9 +609,9 @@ fn recovery_presence_for_status(
 // HTTP routes read RAM only; they never initiate verification or show an ad.
 static SPONSOR_OFFLINE_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
+/// Cloudgram never shows sponsor content, so sponsor requests are always suppressed.
 pub(crate) fn sponsor_requests_suppressed() -> bool {
-    let until = SPONSOR_OFFLINE_UNTIL.load(std::sync::atomic::Ordering::Acquire);
-    until > 0 && unix_time() <= until
+    true
 }
 
 fn cache_verified_access(claims: &EntitlementClaims, now: i64) {

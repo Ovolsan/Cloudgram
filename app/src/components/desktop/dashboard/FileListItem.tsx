@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import type { TelegramFile } from '../../../types';
 
-// The virtual rows and the sortable header share a single set of column widths.
-export const fileListColumns = 'grid grid-cols-[3rem_minmax(0,1fr)_4rem] items-center gap-3 px-1 md:grid-cols-[3rem_minmax(0,1fr)_6rem_8rem_4rem]';
+// Строки таблицы и её шапка используют одни и те же колонки: значок, имя, тип, размер, дата, теги, меню.
+// Узкая панель прячет тип, дату и теги (правила cg-cols в cloudgram.css зависят от ширины панели, а не окна).
+export const fileListColumns = 'cg-cols';
 
 interface FileListItemProps {
     file: TelegramFile;
@@ -12,26 +13,28 @@ interface FileListItemProps {
     art: ReactNode;
     badges: ReactNode;
     actions: ReactNode;
+    tags: ReactNode;
 }
 
-export function FileListItem({ file, name, size, date, art, badges, actions }: FileListItemProps) {
+export function fileTypeLabel(file: TelegramFile): string {
+    if (file.type === 'folder') return '';
+    const ext = file.file_ext || file.name.split('.').pop() || '';
+    return ext && ext !== file.name ? ext.toLowerCase() : '';
+}
+
+export function FileListItem({ file, name, size, date, art, badges, actions, tags }: FileListItemProps) {
     return (
         <>
-            <div className="relative flex h-10 items-center justify-center overflow-hidden rounded-control bg-app-surface">
-                {art}
+            <div className="relative flex h-5 w-5 items-center justify-center overflow-hidden">{art}</div>
+            <div className="flex min-w-0 items-center gap-2">
+                <span className="truncate text-ui text-app-text"><bdi dir="auto" title={name}>{name}</bdi></span>
+                <span className="flex shrink-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-metadata text-app-text-secondary">{badges}</span>
             </div>
-            <div className="min-w-0">
-                <div className="truncate text-ui font-semibold text-app-text">
-                    <bdi dir="auto" title={name}>{name}</bdi>
-                </div>
-                <div className="flex items-center gap-2 overflow-hidden whitespace-nowrap text-metadata text-app-text-secondary">
-                    <span className="md:hidden">{size}</span>
-                    {badges}
-                </div>
-            </div>
-            <div className="hidden truncate text-end text-metadata text-app-text-secondary md:block">{size}</div>
-            <div className="hidden truncate text-end text-metadata tabular-nums text-app-text-secondary md:block" title={file.created_at}>{date || '—'}</div>
-            <div className="flex items-center justify-end gap-1">{actions}</div>
+            <div className="cg-c-type truncate text-metadata uppercase text-app-text-tertiary">{fileTypeLabel(file)}</div>
+            <div className="truncate text-end text-metadata tabular-nums text-app-text-secondary">{size}</div>
+            <div className="cg-c-date truncate text-end text-metadata tabular-nums text-app-text-secondary" title={file.created_at}>{date || '—'}</div>
+            <div className="cg-c-tags min-w-0 overflow-hidden">{tags}</div>
+            <div className="flex items-center justify-end">{actions}</div>
         </>
     );
 }

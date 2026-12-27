@@ -33,10 +33,18 @@ import { SavedMessagesTabs } from './dashboard/SavedMessagesTabs';
 import { FileExplorer, type SortDirection, type SortField } from './dashboard/FileExplorer';
 import { ExternalDropBlocker } from './dashboard/ExternalDropBlocker';
 import type { SettingsTab } from './dashboard/SettingsModal';
-import { DesktopAdBanner } from './dashboard/DesktopAdBanner';
 import { LazyFeatureBoundary } from '../shared/LazyFeatureBoundary';
 import { SyncDashboard } from './sync/SyncDashboard';
-import { Files } from 'lucide-react';
+import { Files, ArrowLeft, ArrowRight, ArrowUp, RefreshCw, Upload, FolderUp, Globe, FolderPlus, Download, ClipboardCopy, Columns2, FolderInput, Pencil, Trash2, Link2, Tag, Share2, List, LayoutGrid, PanelRight, Library, ArrowDownUp, Settings, SunMoon, Keyboard, HelpCircle, LayoutDashboard, CheckSquare, HardDriveDownload } from 'lucide-react';
+import { layout, layoutEditing, type PanelSide } from '../../cloudgram/prefs';
+import { ToolZoneBar, LayoutEditPalette, type ToolDef } from '../../cloudgram/ToolZones';
+import { Breadcrumb, folderName, InfoPanel, StatusBar, useNavHistory, useSecondPane } from '../../cloudgram/Panes';
+import { TagDialog, TagFilter } from '../../cloudgram/TagUi';
+import { setTagOwner, tagsOf, useTags, type TagTarget } from '../../cloudgram/tags';
+import { copyMessageLinks } from '../../cloudgram/links';
+import { tr } from '../../cloudgram/strings';
+import { useTheme } from '../../context/ThemeContext';
+import { userFacingError } from '../../services/userFacingError';
 
 // Hooks
 import { useTelegramConnection } from '../../hooks/useTelegramConnection';
@@ -51,8 +59,6 @@ import { useSettings } from '../../context/SettingsContext';
 import { useActionScope } from '../../hooks/useActionScope';
 import { useSupporter } from '../../context/SupporterContext';
 import { DEFAULT_SEARCH_FILTERS, filterAndRankFiles, type FileSearchFilters } from '../../services/fileSearch';
-import { useSupporterPrompt } from '../../hooks/useSupporterPrompt';
-import { type SupporterPromptTrigger } from '../../services/supporterVisibility';
 import { driveGuideProgressFor, newDriveGuideProgress, sameDriveGuideFile } from '../../services/driveGuide';
 import { markDesktopFrontendReady, markDesktopFrontendUnready, type DesktopNavigationRequest } from '../../services/desktopLifecycle';
 import { fileQueryKey, invalidateFolderFileQueries, refreshFolderFiles, updateFileQueryData } from '../../services/fileListRefresh';
@@ -70,7 +76,6 @@ const LazyMediaPlayer = lazy(() => import('./dashboard/MediaPlayer').then((modul
 const LazyPdfViewer = lazy(() => import('./dashboard/PdfViewer').then((module) => ({ default: module.PdfViewer })));
 const LazyArchiveViewerModal = lazy(() => import('./dashboard/ArchiveViewerModal').then((module) => ({ default: module.ArchiveViewerModal })));
 const LazySettingsModal = lazy(() => import('./dashboard/SettingsModal').then((module) => ({ default: module.SettingsModal })));
-const SupporterOfferDialog = lazy(() => import('../shared/SupporterOfferDialog').then(module => ({ default: module.SupporterOfferDialog })));
 const LazyHelpCenterDialog = lazy(() => import('./dashboard/HelpCenterDialog').then((module) => ({ default: module.HelpCenterDialog })));
 const LazyWorkspaceHub = lazy(() => import('../workspace/WorkspaceHub').then(module => ({ default: module.WorkspaceHub })));
 const LazyMoveToFolderModal = lazy(() => import('./dashboard/MoveToFolderModal').then(module => ({ default: module.MoveToFolderModal })));
@@ -143,6 +148,15 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
         }, 500);
         return () => window.clearTimeout(timer);
     }, []);
+    const lay = layout.use();
+    const [narrow, setNarrow] = useState(() => window.innerWidth < 900);
+    useEffect(() => {
+        const onResize = () => setNarrow(window.innerWidth < 900);
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, []);
+    const secondPaneOn = lay.secondPane !== 'off' && !narrow;
+    const [activePane, setActivePane] = useState<'a' | 'b'>('a');
     const viewMode = settings.viewMode;
     const setViewMode = (mode: 'grid' | 'list') => updateSetting('viewMode', mode);
 
@@ -160,7 +174,6 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     const [showHelp, setShowHelp] = useState(false);
     const [pendingGuideAction, setPendingGuideAction] = useState<{ ownerId: string; file: DriveGuideFileRef; action: 'open' } | null>(null);
     const [guideActionBusy, setGuideActionBusy] = useState(false);
-    const [supporterOfferTrigger, setSupporterOfferTrigger] = useState<SupporterPromptTrigger | null>(null);
     const [createFolderRequest, setCreateFolderRequest] = useState(0);
     const [activeSmartView, setActiveSmartView] = useState<SmartView | null>('recents');
     const [linksOwner, setLinksOwner] = useState<string | null>(null);
@@ -436,16 +449,6 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     }, [accountId, activeFolderId, guideProgress?.uploadedFile?.messageId, guideProgress?.downloaded, guideProgress?.opened,
         previewFile, playingFile, pdfFile, archiveViewFile, guideActionBusy, updateDriveGuide]);
 
-    const showSupporterOffer = useSupporterPrompt(
-        Boolean(!accountId || isLoading || isSyncing || previewFile || playingFile || pdfFile || archiveViewFile
-            || localPreview || showSettings || showMoveModal || shareFile || showRemoteUpload || showHelp
-            || showShortcuts || showFirstFileGuide || renameFolder || renameFileTarget || bulkShareLinks || bulkShareLoading
-            || internalDrag || selectedIds.length || workspaceKeys !== null || searchTerm
-            || uploadQueue.some(item => ['pending', 'cooldown', 'uploading', 'downloading', 'encrypting', 'verifying'].includes(item.status))
-            || downloadQueue.some(item => ['pending', 'cooldown', 'downloading', 'decrypting', 'verifying'].includes(item.status))),
-        setSupporterOfferTrigger,
-    );
-
     const {
         handleDelete, handleBulkDelete, handleBulkDownload,
         handleMoveFiles, handleRenameFile: renameOwnedFile, handleDownloadFolder
@@ -618,9 +621,10 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
         onRename: handleKeyboardRename,
         onShowShortcuts: () => setShowShortcuts(true),
         enabled: !viewingLinks && !previewFile && !playingFile && !pdfFile && !archiveViewFile
-            && !showMoveModal && !showSettings && !showShortcuts && !showHelp && !supporterOfferTrigger && workspaceKeys === null
+            && !showMoveModal && !showSettings && !showShortcuts && !showHelp && workspaceKeys === null
             && !showRemoteUpload && !shareFile && !bulkShareLinks
             && settings.driveTourSeen && !showFirstFileGuide
+            && !(secondPaneOn && activePane === 'b')
     });
 
     const handlePreview = (file: TelegramFile, orderedFiles?: TelegramFile[], localPath?: string) => {
@@ -857,8 +861,10 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
         const fileIds = event.active.data.current.fileIds;
         if (!Array.isArray(fileIds) || fileIds.length === 0) return;
         const ids = fileIds.filter((id): id is number => typeof id === 'number');
-        const files = displayedFiles.filter(file => ids.includes(file.id))
-            .map(file => ({ ...file, folder_id: sourceFolder(file, activeFolderId) }));
+        // Файлы второй панели перетаскиваются из её списка.
+        const fromSecond = String(event.active.data.current.pane ?? '').startsWith('pane-second');
+        const files = (fromSecond ? pane.files : displayedFiles).filter(file => ids.includes(file.id))
+            .map(file => ({ ...file, folder_id: sourceFolder(file, fromSecond ? pane.folderId : activeFolderId) }));
         if (files.length !== ids.length) return;
         setInternalDrag({ ownerId: accountId, fileIds: ids, files, isCurrent, label: String(event.active.data.current.label || '') });
     };
@@ -878,7 +884,10 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
             const targetFolderId = over.data.current?.folderId;
             const isFolderTarget = overKind === 'sidebar-folder' || overKind === 'content-folder';
             if (isFolderTarget && Array.isArray(fileIds) && (targetFolderId === null || typeof targetFolderId === 'number')) {
-                await handleMoveFiles(drag.files, targetFolderId, () => setSelectedIds([]), true);
+                // Отпустили в той же панели — ничего не переносим.
+                if (drag.files.every(file => file.folder_id === targetFolderId)) return;
+                const moved = await handleMoveFiles(drag.files, targetFolderId, () => { setSelectedIds([]); pane.setSelectedIds([]); }, true);
+                if (moved && accountId) void queryClient.invalidateQueries({ queryKey: fileQueryKey(accountId, targetFolderId), exact: true });
             }
             return;
         }
@@ -973,6 +982,194 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     }, [accountId, activeFolderId, queryClient, t, updateSearchResult]);
 
 
+
+    // ---------- Cloudgram: файловый менеджер с двумя панелями ----------
+    setTagOwner(accountId);
+    const tagState = useTags();
+    const editingLayout = layoutEditing.use().on;
+    const { toggleTheme } = useTheme();
+    const infoOn = lay.info !== 'hidden' && !narrow;
+    const pane = useSecondPane(accountId, secondPaneOn, queueBulkDownload);
+    const paneB = secondPaneOn && activePane === 'b';
+    const [tagFilter, setTagFilter] = useState<string[]>([]);
+    const [tagDialog, setTagDialog] = useState<{ targets: TagTarget[]; title: string } | null>(null);
+    const fileTarget = (file: TelegramFile, folder: number | null): TagTarget => file.type === 'folder'
+        ? { kind: 'folder', folderId: file.id }
+        : { kind: 'file', folderId: sourceFolder(file, folder), messageId: file.id, name: file.name, size: file.size };
+    const shownFiles = useMemo(() => tagFilter.length
+        ? displayedFiles.filter(file => tagsOf(fileTarget(file, activeFolderId), tagState).some(tag => tagFilter.includes(tag.id)))
+        : displayedFiles,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [displayedFiles, tagFilter, tagState, activeFolderId]);
+    const navA = useNavHistory(activeSmartView ? null : activeFolderId, id => { setLinksOwner(null); setActiveSmartView(null); setActiveFolderId(id); });
+    const goFolderA = (id: number | null) => { setLinksOwner(null); setActiveSmartView(null); setActiveFolderId(id); };
+    useEffect(() => {
+        const open = (event: Event) => {
+            const id = (event as CustomEvent<{ folderId: number }>).detail?.folderId;
+            if (typeof id !== 'number') return;
+            if (lay.secondPane === 'off') layout.set(p => ({ ...p, secondPane: 'right' }));
+            pane.setFolderId(id);
+            setActivePane('b');
+        };
+        window.addEventListener('cg-open-in-pane', open);
+        return () => window.removeEventListener('cg-open-in-pane', open);
+    });
+    const selectedA = useMemo(() => displayedFiles.filter(file => selectedIds.includes(file.id)), [displayedFiles, selectedIds]);
+    const selectedB = useMemo(() => pane.files.filter(file => pane.selectedIds.includes(file.id)), [pane.files, pane.selectedIds]);
+    const activeSelection = paneB ? selectedB : selectedA;
+    const activePaneFolder = paneB ? pane.folderId : activeFolderId;
+    const otherPaneFolder = paneB ? (activeSmartView ? null : activeFolderId) : pane.folderId;
+
+    const openTags = (files: TelegramFile[], folder: number | null) => {
+        if (!files.length) return;
+        setTagDialog({ targets: files.map(file => fileTarget(file, folder)), title: files.length === 1 ? tr('tagsFor', { name: sanitizeDisplayName(files[0].name) }) : tr('tagsForMany', { count: files.length }) });
+    };
+    const copyLinks = (files: TelegramFile[], folder: number | null) => void copyMessageLinks(files, file => sourceFolder(file, folder), folders);
+
+    /** Копирование или перенос файлов из одной панели в другую. */
+    const transferToPane = async (mode: 'copy' | 'move', files: TelegramFile[], from: number | null, to: number | null) => {
+        const list = files.filter(file => file.type !== 'folder').map(file => ({ ...file, folder_id: sourceFolder(file, from) }));
+        if (!accountId || !list.length) return;
+        if (from === to) { toast.info(tr('samePane')); return; }
+        const refreshTarget = () => queryClient.invalidateQueries({ queryKey: fileQueryKey(accountId, to), exact: true });
+        if (mode === 'move') {
+            const ok = await handleMoveFiles(list, to, () => { setSelectedIds([]); pane.setSelectedIds([]); }, true);
+            if (ok) void refreshTarget();
+            return;
+        }
+        const multipart = list.filter(file => file.is_multipart);
+        const ordinary = list.filter(file => !file.is_multipart);
+        try {
+            for (const file of multipart) await handleMoveFiles([file], to, undefined, false, true);
+            if (ordinary.length) {
+                const count = await invoke<number>('cmd_copy_files', { ownerId: accountId, messageIds: ordinary.map(file => file.id), sourceFolderId: from, targetFolderId: to });
+                toast.success(tr('copied', { count }));
+            }
+            void refreshTarget();
+        } catch (error) {
+            const text = String(error);
+            toast.error(text.includes('COPY_PROTECTED_UNSUPPORTED') ? tr('copyProtected') : userFacingError(error, t));
+        }
+    };
+    const transferActive = (mode: 'copy' | 'move') => void transferToPane(mode, activeSelection, activePaneFolder, otherPaneFolder);
+
+    // Клавиши файлового менеджера: F5 — копировать, F6 — перенести в другую панель, Tab — сменить панель,
+    // Alt+← / Alt+→ — назад / вперёд, Alt+↑ — к «Избранному», Ctrl+Shift+C — ссылка, F7 — новая папка.
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            const target = event.target as HTMLElement;
+            if (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+            if (previewFile || playingFile || pdfFile || archiveViewFile || showSettings || tagDialog) return;
+            const nav = paneB ? pane.history : navA;
+            if (event.key === 'F5' && secondPaneOn) { event.preventDefault(); transferActive('copy'); }
+            else if (event.key === 'F6' && secondPaneOn) { event.preventDefault(); transferActive('move'); }
+            else if (event.key === 'F7') { event.preventDefault(); setCreateFolderRequest(value => value + 1); }
+            else if (event.key === 'Tab' && secondPaneOn && !event.ctrlKey && !event.altKey) { event.preventDefault(); setActivePane(p => (p === 'a' ? 'b' : 'a')); }
+            else if (event.altKey && event.key === 'ArrowLeft') { event.preventDefault(); nav.back(); }
+            else if (event.altKey && event.key === 'ArrowRight') { event.preventDefault(); nav.forward(); }
+            else if (event.altKey && event.key === 'ArrowUp') { event.preventDefault(); if (paneB) pane.setFolderId(null); else goFolderA(null); }
+            else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'c') { event.preventDefault(); copyLinks(activeSelection, activePaneFolder); }
+            else if (paneB && (event.key === 'Delete')) { event.preventDefault(); void pane.ops.handleBulkDelete(); }
+            else if (paneB && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') { event.preventDefault(); pane.setSelectedIds(pane.files.map(file => file.id)); }
+            else if (paneB && event.key === 'Enter' && selectedB.length === 1) {
+                event.preventDefault();
+                const file = selectedB[0];
+                if (file.type === 'folder') pane.setFolderId(file.id); else handlePreview(file, pane.files);
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    });
+
+    useEffect(() => {
+        const rescan = () => void handleManualSync();
+        window.addEventListener('cg-rescan-folders', rescan);
+        return () => window.removeEventListener('cg-rescan-folders', rescan);
+    }, [handleManualSync]);
+    const hasSel = activeSelection.length > 0;
+    const tools = new Map<string, ToolDef>();
+    const tool = (id: string, label: string, icon: React.ReactNode, onClick: () => void, extra: Partial<ToolDef> = {}) => tools.set(id, { id, label, icon, onClick, ...extra });
+    const ti = 'h-4 w-4';
+    tool('back', tr('back'), <ArrowLeft className={ti} />, () => (paneB ? pane.history : navA).back(), { disabled: !(paneB ? pane.history : navA).canBack });
+    tool('forward', tr('forward'), <ArrowRight className={ti} />, () => (paneB ? pane.history : navA).forward(), { disabled: !(paneB ? pane.history : navA).canForward });
+    tool('up', tr('up'), <ArrowUp className={ti} />, () => (paneB ? pane.setFolderId(null) : goFolderA(null)));
+    tool('refresh', tr('refresh'), <RefreshCw className={`${ti} ${isSyncing ? 'animate-spin' : ''}`} />, () => void handleManualSync(), { disabled: isSyncing });
+    tool('upload', tr('upload'), <Upload className={ti} />, () => void handleManualUpload());
+    tool('uploadFolder', tr('uploadFolder'), <FolderUp className={ti} />, () => void handleFolderUpload());
+    tool('downloadFolder', tr('downloadFolder'), <HardDriveDownload className={ti} />, () => void handleDownloadFolder(), { disabled: paneB });
+    tool('remoteUpload', tr('remoteUpload'), <Globe className={ti} />, () => setShowRemoteUpload(true));
+    tool('newFolder', tr('newFolder'), <FolderPlus className={ti} />, () => setCreateFolderRequest(value => value + 1));
+    tool('download', tr('download'), <Download className={ti} />, () => (paneB ? pane.ops.handleBulkDownload() : handleBulkDownload()), { disabled: !hasSel });
+    tool('copyToPane', `${tr('copyToPane')} (F5)`, <ClipboardCopy className={ti} />, () => transferActive('copy'), { disabled: !hasSel || !secondPaneOn });
+    tool('moveToPane', `${tr('moveToPane')} (F6)`, <Columns2 className={ti} />, () => transferActive('move'), { disabled: !hasSel || !secondPaneOn });
+    tool('moveTo', tr('moveTo'), <FolderInput className={ti} />, () => {
+        if (!paneB) { handleOpenBulkMove(); return; }
+        if (accountId && selectedB.length) setMoveRequest({ ownerId: accountId, files: selectedB.map(file => ({ ...file, folder_id: sourceFolder(file, pane.folderId) })) });
+    }, { disabled: !hasSel });
+    tool('rename', tr('rename'), <Pencil className={ti} />, () => { if (activeSelection.length === 1) handleRename({ ...activeSelection[0], folder_id: sourceFolder(activeSelection[0], activePaneFolder) }); }, { disabled: activeSelection.length !== 1 });
+    tool('delete', tr('delete'), <Trash2 className={ti} />, () => void (paneB ? pane.ops.handleBulkDelete() : handleBulkDelete()), { disabled: !hasSel });
+    tool('copyLink', `${tr('copyLink')} (Ctrl+Shift+C)`, <Link2 className={ti} />, () => copyLinks(activeSelection, activePaneFolder), { disabled: !hasSel || activePaneFolder === null });
+    tool('tags', tr('tags'), <Tag className={ti} />, () => openTags(activeSelection, activePaneFolder), { disabled: !hasSel });
+    tool('share', tr('share'), <Share2 className={ti} />, () => (paneB ? (selectedB[0] && setShareFile(selectedB[0])) : handleBulkShare()), { disabled: !hasSel });
+    tool('selectAll', tr('selectAll'), <CheckSquare className={ti} />, () => (paneB ? pane.setSelectedIds(pane.files.map(file => file.id)) : handleSelectAll()));
+    tool('viewList', tr('viewList'), <List className={ti} />, () => setViewMode('list'), { active: viewMode === 'list' });
+    tool('viewGrid', tr('viewGrid'), <LayoutGrid className={ti} />, () => setViewMode('grid'), { active: viewMode === 'grid' });
+    tool('secondPane', tr('secondPane'), <Columns2 className={ti} />, () => layout.set(p => ({ ...p, secondPane: p.secondPane === 'off' ? 'right' : 'off' })), { active: lay.secondPane !== 'off' });
+    tool('infoPanel', tr('infoPanel'), <PanelRight className={ti} />, () => layout.set(p => ({ ...p, info: p.info === 'hidden' ? 'right' : 'hidden' })), { active: lay.info !== 'hidden' });
+    tool('library', tr('library'), <Library className={ti} />, () => { setWorkspaceInitialTab('library'); setWorkspaceInitialQuery(''); setWorkspaceKeys([]); });
+    tool('transfers', tr('transfers'), <ArrowDownUp className={ti} />, () => setTransferCenterOpenRequest(value => value + 1));
+    tool('settings', tr('settings'), <Settings className={ti} />, () => { setSettingsInitialTab('general'); setShowSettings(true); });
+    tool('theme', tr('theme'), <SunMoon className={ti} />, toggleTheme);
+    tool('shortcuts', tr('shortcuts'), <Keyboard className={ti} />, () => setShowShortcuts(true));
+    tool('help', tr('help'), <HelpCircle className={ti} />, () => setShowHelp(true));
+    tool('layoutEdit', tr('layoutEdit'), <LayoutDashboard className={ti} />, () => layoutEditing.set({ on: !layoutEditing.get().on }), { active: editingLayout });
+
+    const backgroundMenu = (forB: boolean) => [
+        { id: 'upload', label: tr('upload'), icon: <Upload className={ti} />, onSelect: () => void handleManualUpload() },
+        { id: 'folder', label: tr('uploadFolder'), icon: <FolderUp className={ti} />, onSelect: () => void handleFolderUpload() },
+        { id: 'new', label: tr('newFolder'), icon: <FolderPlus className={ti} />, onSelect: () => setCreateFolderRequest(value => value + 1) },
+        { id: 'refresh', label: tr('refresh'), icon: <RefreshCw className={ti} />, onSelect: () => void handleManualSync() },
+        { id: 'all', label: tr('selectAll'), icon: <CheckSquare className={ti} />, onSelect: () => (forB ? pane.setSelectedIds(pane.files.map(file => file.id)) : handleSelectAll()) },
+        { id: 'view', label: viewMode === 'list' ? tr('viewGrid') : tr('viewList'), icon: viewMode === 'list' ? <LayoutGrid className={ti} /> : <List className={ti} />, onSelect: () => setViewMode(viewMode === 'list' ? 'grid' : 'list') },
+        { id: 'layout', label: tr('layoutEdit'), icon: <LayoutDashboard className={ti} />, onSelect: () => layoutEditing.set({ on: true }) },
+        { id: 'settings', label: tr('settings'), icon: <Settings className={ti} />, onSelect: () => setShowSettings(true) },
+    ];
+
+    /** Перетаскивание границы панели. */
+    const startResize = (event: React.PointerEvent, apply: (dx: number, dy: number, rect: DOMRect) => void) => {
+        event.preventDefault();
+        const sx = event.clientX, sy = event.clientY;
+        const rect = (event.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+        const move = (ev: PointerEvent) => apply(ev.clientX - sx, ev.clientY - sy, rect);
+        const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.body.classList.remove('cg-resizing'); };
+        document.body.classList.add('cg-resizing');
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+    };
+    const startWidth = useRef({ sidebar: lay.sidebarWidth, info: lay.infoWidth, split: lay.paneSplit });
+    const beginResize = (event: React.PointerEvent, kind: 'sidebar' | 'info' | 'split') => {
+        startWidth.current = { sidebar: lay.sidebarWidth, info: lay.infoWidth, split: lay.paneSplit };
+        startResize(event, (dx, dy, rect) => {
+            const base = startWidth.current;
+            if (kind === 'sidebar') layout.set(p => ({ ...p, sidebarWidth: Math.round(Math.min(480, Math.max(180, base.sidebar + (p.sidebar === 'left' ? dx : -dx)))) }));
+            else if (kind === 'info') layout.set(p => ({ ...p, infoWidth: Math.round(Math.min(560, Math.max(200, base.info + (p.info === 'right' ? -dx : dx)))) }));
+            else layout.set(p => {
+                const total = p.secondPane === 'bottom' ? rect.height : rect.width;
+                const delta = (p.secondPane === 'bottom' ? dy : dx) / Math.max(1, total);
+                return { ...p, paneSplit: Math.min(0.85, Math.max(0.15, base.split + delta)) };
+            });
+        });
+    };
+    /** Кнопки перемещения окна интерфейса в режиме настройки. */
+    const panelEditBar = (label: string, value: string, options: { value: string; label: string }[], onChange: (value: string) => void) => editingLayout && (
+        <div className="cg-panel-edit">
+            <span>{label}</span>
+            {options.map(option => (
+                <button key={option.value} type="button" className={`cg-btn small${value === option.value ? ' primary' : ''}`} onClick={() => onChange(option.value)}>{option.label}</button>
+            ))}
+        </div>
+    );
+    const sideOptions = [{ value: 'left', label: tr('sideLeft') }, { value: 'right', label: tr('sideRight') }, { value: 'hidden', label: tr('sideHidden') }];
     const previewNeighbors = previewNeighborFiles();
 
     return (
@@ -984,7 +1181,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
             onDragCancel={() => setInternalDrag(null)}
             onDragEnd={handleInternalDragEnd}
         >
-            <div className="desktop-shell relative flex h-screen w-full overflow-hidden bg-app-canvas">
+            <div className="desktop-shell cg-shell relative flex h-full w-full flex-col overflow-hidden bg-app-canvas">
                 <SyncDashboard />
                 {accountId && <TelegramCooldownBanner key={accountId} ownerId={accountId} uploads={uploadQueue} downloads={downloadQueue} />}
 
@@ -1056,146 +1253,341 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                 )}
             </>
 
-            <Sidebar
-                ownerId={accountId}
-                folders={folders}
-                groups={groups}
-                activeFolderId={activeFolderId}
-                setActiveFolderId={setActiveFolderId}
-                onDelete={handleFolderDelete}
-                onRename={(id, name) => setRenameFolder({ id, name })}
-                onToggleVisibility={async (id, _name, isPublic) => {
-                    try {
-                        await handleFolderToggleVisibility(id, !isPublic);
-                        queryClient.invalidateQueries({ queryKey: ['folders'] });
-                    } catch { /* toast handled in hook */ }
-                }}
-                onExportInvite={async (id, _name) => {
-                    try {
-                        const info = await handleExportFolderInvite(id);
-                        try {
-                            await copyToClipboard(info.link);
-                            toast.success(i18n.t('navigation_copy.invite_copied', { link: info.link }));
-                        } catch (e) {
-                            toast.error(i18n.t('navigation_copy.clipboard_error', { error: String(e) }));
-                        }
-                    } catch { /* backend error already toasted in hook */ }
-                }}
-                onCreate={handleCreateFolder}
-                isSyncing={isSyncing}
-                isConnected={isConnected}
-                onSync={() => void handleManualSync()}
-                onLogout={handleLogout}
-                bandwidth={accountingUnavailable ? null : bandwidth ?? null}
-                accountingUnavailable={accountingUnavailable}
-                onAssignFolderToGroup={handleAssignFolderToGroup}
-                onCreateGroup={handleCreateGroup}
-                onUpdateGroup={handleUpdateGroup}
-                onDeleteGroup={handleDeleteGroup}
-                createFolderRequest={createFolderRequest}
-                activeSmartView={activeSmartView}
-                onSmartViewChange={view => { setLinksOwner(null); setActiveSmartView(view); }}
-            />
-
-            <section aria-label={currentViewName} className="flex min-w-0 flex-1 flex-col">
-                <TopBar
-                    onOpenLibrary={() => { setWorkspaceInitialTab('library'); setWorkspaceInitialQuery(''); setWorkspaceKeys([]); }}
-                    linkTools={viewingLinks ? <div className="flex min-w-0 flex-1 items-center gap-2" ref={setLinkToolbar} /> : null}
-                    tabs={savedMessages && <SavedMessagesTabs links={viewingLinks} onChange={links => {
-                        if (links) {
-                            clearSelection();
-                            setInternalDrag(null);
-                            setPendingGuideAction(null);
-                            setGuideActionBusy(false);
-                        }
-                        setLinksOwner(links ? accountId : null);
-                    }} />}
-                    currentFolderName={currentViewName}
-                    fileCount={displayedFiles.length}
-                    selectedIds={selectedIds}
-                    onShowMoveModal={handleOpenBulkMove}
-                    onBulkDownload={handleBulkDownload}
-                    onBulkDelete={handleBulkDelete}
-                    onBulkShare={handleBulkShare}
-                    onDownloadFolder={handleDownloadFolder}
-                    onClearSelection={clearSelection}
-                    onUploadClick={handleManualUpload}
-                    viewMode={viewingLinks ? linkView : viewMode}
-                    setViewMode={viewingLinks ? setLinkView : setViewMode}
-                    cardScale={cardScale}
-                    onCardScaleChange={setCardScale}
-                    sortField={sortField}
-                    sortDirection={sortDirection}
-                    onSortChange={handleSortChange}
-                    searchTerm={searchTerm}
-                    onSearchChange={setSearchTerm}
-                    searchFilters={searchFilters}
-                    onSearchFiltersChange={setSearchFilters}
-                    onSettingsClick={() => setShowSettings(true)}
-                    onRemoteUploadClick={() => setShowRemoteUpload(true)}
-                    onNewFolderClick={() => setCreateFolderRequest((value) => value + 1)}
-                    onShowShortcuts={() => setShowShortcuts(true)}
-                    onShowHelp={() => setShowHelp(true)}
-                />
-                {savedMessages && <div id="saved-links-panel" role="tabpanel" aria-labelledby="saved-links-tab"
-                    className={viewingLinks ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-                    {viewingLinks && linkToolbar && <LazyFeatureBoundary nonModal>
-                        <LazySavedLinks key={accountId} ownerId={accountId} connected={isConnected} toolbar={linkToolbar} view={linkView} />
-                    </LazyFeatureBoundary>}
-                </div>}
-                {/* Keep the file virtualizer and its scroll position while Links is open. */}
-                <div className={viewingLinks ? 'hidden' : 'contents'} inert={viewingLinks}
-                    {...(savedMessages ? { role: 'tabpanel', id: 'saved-files-panel', 'aria-labelledby': 'saved-files-tab' } : {})}>
-                {!search.enabled && filteringFiles && (
-                    <div className="px-3 pb-0 pt-3">
-                        <h2 className="text-ui font-medium text-app-text-secondary">
-                            {displayedFiles.length.toLocaleString()} result{displayedFiles.length === 1 ? '' : 's'}{searchTerm.trim() ? <> for <span className="text-app-accent">"{searchTerm}"</span></> : null}
-                        </h2>
-                    </div>
-                )}
-                {insightSummary?.scope === fileLoadScope && !insightSummary.complete && <p role="status" className="px-3 text-xs text-app-text-secondary">{t('workspace.search_partial', { count: insightSummary.count })}</p>}
-                {search.enabled && (
-                    <div className="flex items-center gap-2 px-3 text-ui text-app-text-secondary">
-                        {search.error ? <span role="alert">{t('workspace.error_operation')}</span> :
-                            <span role="status">{search.busy ? t('common.loading') :
-                                !displayedFiles.length && search.complete && !search.more ? t('workspace.no_matches') :
-                                t(search.complete ? 'workspace.search_complete' : 'workspace.search_partial', { count: search.total }) + (search.offline ? ' · ' + t('settings.offline') : '')}</span>}
-                        {(search.more || search.error) && <button type="button" className="quiet-control" disabled={search.busy} onClick={search.request}>
-                            {t(search.error ? 'common.retry' : 'workspace.show_more')}
-                        </button>}
-                    </div>
-                )}
-                <FileExplorer
-                    key={accountId ?? 'signed-out'}
+            {lay.statusBar === 'top' && (
+                <StatusBar files={paneB ? pane.files : shownFiles} selected={activeSelection}
+                    folderName={paneB ? folderName(pane.folderId, folders) : currentViewName}
+                    extra={<>{isSyncing && <span>{tr('refresh')}…</span>}{uploadQueue.some(item => item.status === 'uploading') && <span>↑ {uploadQueue.filter(item => item.status === 'uploading').length}</span>}{downloadQueue.some(item => item.status === 'downloading') && <span>↓ {downloadQueue.filter(item => item.status === 'downloading').length}</span>}</>} />
+            )}
+            <ToolZoneBar zone="title" tools={tools} />
+            <ToolZoneBar zone="top" tools={tools} className="cg-toolbar" />
+            <div className="cg-workspace">
+                <ToolZoneBar zone="left" tools={tools} vertical className="cg-toolbar side" />
+                {lay.sidebar === 'left' && !narrow && (
+                    <div className="cg-sidebar-slot">
+                        {panelEditBar(tr('panelSidebar'), lay.sidebar, sideOptions, value => layout.set(p => ({ ...p, sidebar: value as PanelSide })))}
+                <Sidebar
+                    ownerId={accountId}
                     folders={folders}
-                    files={displayedFiles}
-                    loading={search.enabled ? search.busy && !displayedFiles.length : isLoading && allFiles.length === 0}
-                    error={search.enabled ? null : error}
-                    showEmptyFolder={!filteringFiles && !search.enabled}
-                    viewMode={viewMode}
-                    selectedIds={selectedIds}
+                    groups={groups}
                     activeFolderId={activeFolderId}
-                    onFileClick={handleFileClick}
-                    onDelete={handleDelete}
-                    onDownload={(file) => queueDownload(file.id, file.name, sourceFolder(file, activeFolderId), file.size, file.encryption_state ?? file.encryption?.state)}
-                    onPreview={handlePreview}
-                    onManualUpload={handleManualUpload}
-                    onFolderUpload={handleFolderUpload}
-                    showFolderUpload={settings.zipFolders}
-                    onToggleSelection={handleToggleSelection}
-                    onShare={setShareFile}
-                    onRename={handleRename}
-                    onFileMove={handleFileMove}
-                    cardScale={cardScale}
-                    sortField={sortField}
-                    sortDirection={sortDirection}
-                    onSortChange={handleSortChange}
-                    onToggleFavorite={(file) => void updateActivityFlag(file, 'favorite')}
-                    onTogglePinned={(file) => void updateActivityFlag(file, 'pinned')}
-                    syncProgress={search.enabled ? undefined : folderSyncProgress}
-                    selectionDisabled={isCrossFolderView}
+                    setActiveFolderId={setActiveFolderId}
+                    onDelete={handleFolderDelete}
+                    onRename={(id, name) => setRenameFolder({ id, name })}
+                    onToggleVisibility={async (id, _name, isPublic) => {
+                        try {
+                            await handleFolderToggleVisibility(id, !isPublic);
+                            queryClient.invalidateQueries({ queryKey: ['folders'] });
+                        } catch { /* toast handled in hook */ }
+                    }}
+                    onExportInvite={async (id, _name) => {
+                        try {
+                            const info = await handleExportFolderInvite(id);
+                            try {
+                                await copyToClipboard(info.link);
+                                toast.success(i18n.t('navigation_copy.invite_copied', { link: info.link }));
+                            } catch (e) {
+                                toast.error(i18n.t('navigation_copy.clipboard_error', { error: String(e) }));
+                            }
+                        } catch { /* backend error already toasted in hook */ }
+                    }}
+                    onCreate={handleCreateFolder}
+                    isSyncing={isSyncing}
+                    isConnected={isConnected}
+                    onSync={() => void handleManualSync()}
+                    onLogout={handleLogout}
+                    bandwidth={accountingUnavailable ? null : bandwidth ?? null}
+                    accountingUnavailable={accountingUnavailable}
+                    onAssignFolderToGroup={handleAssignFolderToGroup}
+                    onCreateGroup={handleCreateGroup}
+                    onUpdateGroup={handleUpdateGroup}
+                    onDeleteGroup={handleDeleteGroup}
+                    createFolderRequest={createFolderRequest}
+                    activeSmartView={activeSmartView}
+                    onSmartViewChange={view => { setLinksOwner(null); setActiveSmartView(view); }}
+                    width={lay.sidebarWidth}
+                    side={(lay.sidebar as PanelSide) === 'right' ? 'right' : 'left'}
                 />
-                </div>
+                        <div className="cg-resize-edge" data-side="left" onPointerDown={event => beginResize(event, 'sidebar')} />
+                    </div>
+                )}
+                {narrow && lay.sidebar !== 'hidden' && (
+                <Sidebar
+                    ownerId={accountId}
+                    folders={folders}
+                    groups={groups}
+                    activeFolderId={activeFolderId}
+                    setActiveFolderId={setActiveFolderId}
+                    onDelete={handleFolderDelete}
+                    onRename={(id, name) => setRenameFolder({ id, name })}
+                    onToggleVisibility={async (id, _name, isPublic) => {
+                        try {
+                            await handleFolderToggleVisibility(id, !isPublic);
+                            queryClient.invalidateQueries({ queryKey: ['folders'] });
+                        } catch { /* toast handled in hook */ }
+                    }}
+                    onExportInvite={async (id, _name) => {
+                        try {
+                            const info = await handleExportFolderInvite(id);
+                            try {
+                                await copyToClipboard(info.link);
+                                toast.success(i18n.t('navigation_copy.invite_copied', { link: info.link }));
+                            } catch (e) {
+                                toast.error(i18n.t('navigation_copy.clipboard_error', { error: String(e) }));
+                            }
+                        } catch { /* backend error already toasted in hook */ }
+                    }}
+                    onCreate={handleCreateFolder}
+                    isSyncing={isSyncing}
+                    isConnected={isConnected}
+                    onSync={() => void handleManualSync()}
+                    onLogout={handleLogout}
+                    bandwidth={accountingUnavailable ? null : bandwidth ?? null}
+                    accountingUnavailable={accountingUnavailable}
+                    onAssignFolderToGroup={handleAssignFolderToGroup}
+                    onCreateGroup={handleCreateGroup}
+                    onUpdateGroup={handleUpdateGroup}
+                    onDeleteGroup={handleDeleteGroup}
+                    createFolderRequest={createFolderRequest}
+                    activeSmartView={activeSmartView}
+                    onSmartViewChange={view => { setLinksOwner(null); setActiveSmartView(view); }}
+                    width={lay.sidebarWidth}
+                    side={(lay.sidebar as PanelSide) === 'right' ? 'right' : 'left'}
+                />
+                )}
+                {infoOn && lay.info === 'left' && (
+                <aside className="cg-info-panel" style={{ width: lay.infoWidth }}>
+                    {panelEditBar(tr('panelInfo'), lay.info, sideOptions, value => layout.set(p => ({ ...p, info: value as PanelSide })))}
+                    <div className="cg-resize-edge" data-side={lay.info} onPointerDown={event => beginResize(event, 'info')} />
+                    <InfoPanel
+                        files={paneB ? pane.files : shownFiles}
+                        selected={activeSelection}
+                        folderId={activePaneFolder}
+                        folderLabel={!paneB && activeSmartView ? currentViewName : undefined}
+                        folders={folders}
+                        onOpen={file => (file.type === 'folder' ? (paneB ? pane.setFolderId(file.id) : goFolderA(file.id)) : handlePreview(file, paneB ? pane.files : shownFiles))}
+                        onDownload={files => files.forEach(file => void queueDownload(file.id, file.name, sourceFolder(file, activePaneFolder), file.size, file.encryption_state ?? file.encryption?.state))}
+                        onTags={files => openTags(files, activePaneFolder)}
+                        onCopyLink={files => copyLinks(files, activePaneFolder)}
+                    />
+                </aside>
+                )}
+                <section aria-label={currentViewName} className={`cg-panes${lay.secondPane === 'bottom' ? ' vertical' : ''}`}>
+                    <div className={`cg-pane${secondPaneOn && activePane === 'a' ? ' active' : ''}`} style={{ flex: secondPaneOn ? `${lay.paneSplit} 1 0` : '1 1 0' }} onPointerDownCapture={() => setActivePane('a')}>
+                        <TopBar
+                            breadcrumb={<Breadcrumb folders={folders} folderId={activeSmartView ? null : activeFolderId} label={activeSmartView ? currentViewName : undefined} onNavigate={goFolderA} />}
+                            extra={<TagFilter value={tagFilter} onChange={setTagFilter} />}
+                            linkTools={viewingLinks ? <div className="flex min-w-0 flex-1 items-center gap-2" ref={setLinkToolbar} /> : null}
+                            tabs={savedMessages && <SavedMessagesTabs links={viewingLinks} onChange={links => {
+                                if (links) {
+                                    clearSelection();
+                                    setInternalDrag(null);
+                                    setPendingGuideAction(null);
+                                    setGuideActionBusy(false);
+                                }
+                                setLinksOwner(links ? accountId : null);
+                            }} />}
+                            currentFolderName={currentViewName}
+                            viewMode={viewingLinks ? linkView : viewMode}
+                            setViewMode={viewingLinks ? setLinkView : setViewMode}
+                            cardScale={cardScale}
+                            onCardScaleChange={setCardScale}
+                            sortField={sortField}
+                            sortDirection={sortDirection}
+                            onSortChange={handleSortChange}
+                            searchTerm={searchTerm}
+                            onSearchChange={setSearchTerm}
+                            searchFilters={searchFilters}
+                            onSearchFiltersChange={setSearchFilters}
+                        />
+                        {savedMessages && <div id="saved-links-panel" role="tabpanel" aria-labelledby="saved-links-tab"
+                            className={viewingLinks ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+                            {viewingLinks && linkToolbar && <LazyFeatureBoundary nonModal>
+                                <LazySavedLinks key={accountId} ownerId={accountId} connected={isConnected} toolbar={linkToolbar} view={linkView} />
+                            </LazyFeatureBoundary>}
+                        </div>}
+                        {/* Keep the file virtualizer and its scroll position while Links is open. */}
+                        <div className={viewingLinks ? 'hidden' : 'contents'} inert={viewingLinks}
+                            {...(savedMessages ? { role: 'tabpanel', id: 'saved-files-panel', 'aria-labelledby': 'saved-files-tab' } : {})}>
+                        {!search.enabled && filteringFiles && (
+                            <div className="px-3 pb-0 pt-3">
+                                <h2 className="text-ui font-medium text-app-text-secondary">
+                                    {displayedFiles.length.toLocaleString()} result{displayedFiles.length === 1 ? '' : 's'}{searchTerm.trim() ? <> for <span className="text-app-accent">"{searchTerm}"</span></> : null}
+                                </h2>
+                            </div>
+                        )}
+                        {insightSummary?.scope === fileLoadScope && !insightSummary.complete && <p role="status" className="px-3 text-xs text-app-text-secondary">{t('workspace.search_partial', { count: insightSummary.count })}</p>}
+                        {search.enabled && (
+                            <div className="flex items-center gap-2 px-3 text-ui text-app-text-secondary">
+                                {search.error ? <span role="alert">{t('workspace.error_operation')}</span> :
+                                    <span role="status">{search.busy ? t('common.loading') :
+                                        !displayedFiles.length && search.complete && !search.more ? t('workspace.no_matches') :
+                                        t(search.complete ? 'workspace.search_complete' : 'workspace.search_partial', { count: search.total }) + (search.offline ? ' · ' + t('settings.offline') : '')}</span>}
+                                {(search.more || search.error) && <button type="button" className="quiet-control" disabled={search.busy} onClick={search.request}>
+                                    {t(search.error ? 'common.retry' : 'workspace.show_more')}
+                                </button>}
+                            </div>
+                        )}
+                        <FileExplorer
+                            key={accountId ?? 'signed-out'}
+                            folders={folders}
+                            files={shownFiles}
+                            loading={search.enabled ? search.busy && !displayedFiles.length : isLoading && allFiles.length === 0}
+                            error={search.enabled ? null : error}
+                            showEmptyFolder={!filteringFiles && !search.enabled}
+                            viewMode={viewMode}
+                            selectedIds={selectedIds}
+                            activeFolderId={activeFolderId}
+                            onFileClick={handleFileClick}
+                            onDelete={handleDelete}
+                            onDownload={(file) => queueDownload(file.id, file.name, sourceFolder(file, activeFolderId), file.size, file.encryption_state ?? file.encryption?.state)}
+                            onPreview={handlePreview}
+                            onManualUpload={handleManualUpload}
+                            onFolderUpload={handleFolderUpload}
+                            showFolderUpload={settings.zipFolders}
+                            onToggleSelection={handleToggleSelection}
+                            onShare={setShareFile}
+                            onRename={handleRename}
+                            onFileMove={handleFileMove}
+                            cardScale={cardScale}
+                            sortField={sortField}
+                            sortDirection={sortDirection}
+                            onSortChange={handleSortChange}
+                            onToggleFavorite={(file) => void updateActivityFlag(file, 'favorite')}
+                            onTogglePinned={(file) => void updateActivityFlag(file, 'pinned')}
+                            syncProgress={search.enabled ? undefined : folderSyncProgress}
+                            selectionDisabled={isCrossFolderView}
+                            onTags={file => openTags(selectedIds.includes(file.id) ? selectedA : [file], activeFolderId)}
+                            onCopyLink={file => copyLinks(selectedIds.includes(file.id) ? selectedA : [file], activeFolderId)}
+                            onCopyToPane={secondPaneOn ? file => void transferToPane('copy', selectedIds.includes(file.id) ? selectedA : [file], activeFolderId, pane.folderId) : undefined}
+                            onMoveToPane={secondPaneOn ? file => void transferToPane('move', selectedIds.includes(file.id) ? selectedA : [file], activeFolderId, pane.folderId) : undefined}
+                            backgroundMenu={backgroundMenu(false)}
+                            dropFolderId={isCrossFolderView ? undefined : activeFolderId}
+                            dropId="pane-main"
+                        />
+                        </div>
+                    </div>
+                    {secondPaneOn && (
+                        <>
+                            <div className="cg-pane-splitter" onPointerDown={event => beginResize(event, 'split')} />
+                            <div className={`cg-pane${activePane === 'b' ? ' active' : ''}`} style={{ flex: `${1 - lay.paneSplit} 1 0` }} onPointerDownCapture={() => setActivePane('b')}>
+                                {panelEditBar(tr('panelSecond'), lay.secondPane, [{ value: 'right', label: tr('sideRight') }, { value: 'bottom', label: tr('sideBottom') }, { value: 'off', label: tr('sideOff') }], value => layout.set(p => ({ ...p, secondPane: value as 'right' | 'bottom' | 'off' })))}
+                                <header className="cg-pane-header">
+                                    <div className="cg-breadcrumb-wrap"><Breadcrumb folders={folders} folderId={pane.folderId} onNavigate={pane.setFolderId} /></div>
+                                </header>
+                                <FileExplorer
+                                    key={`second:${accountId ?? 'signed-out'}`}
+                                    folders={folders}
+                                    files={pane.files}
+                                    loading={pane.isLoading && pane.files.length === 0}
+                                    error={pane.error}
+                                    viewMode={viewMode}
+                                    selectedIds={pane.selectedIds}
+                                    activeFolderId={pane.folderId}
+                                    onFileClick={(event, file, ordered) => { if (file.type === 'folder') pane.setFolderId(file.id); else pane.click(event, file, ordered); }}
+                                    onDelete={pane.ops.handleDelete}
+                                    onDownload={file => queueDownload(file.id, file.name, sourceFolder(file, pane.folderId), file.size, file.encryption_state ?? file.encryption?.state)}
+                                    onPreview={(file, ordered) => handlePreview(file, ordered ?? pane.files)}
+                                    onManualUpload={handleManualUpload}
+                                    onFolderUpload={handleFolderUpload}
+                                    showFolderUpload={false}
+                                    onToggleSelection={id => pane.setSelectedIds(ids => (ids.includes(id) ? ids.filter(other => other !== id) : [...ids, id]))}
+                                    onShare={setShareFile}
+                                    onRename={handleRename}
+                                    onFileMove={handleFileMove}
+                                    cardScale={cardScale}
+                                    sortField={sortField}
+                                    sortDirection={sortDirection}
+                                    onSortChange={handleSortChange}
+                                    onToggleFavorite={file => void updateActivityFlag(file, 'favorite')}
+                                    onTogglePinned={file => void updateActivityFlag(file, 'pinned')}
+                                    onTags={file => openTags(pane.selectedIds.includes(file.id) ? selectedB : [file], pane.folderId)}
+                                    onCopyLink={file => copyLinks(pane.selectedIds.includes(file.id) ? selectedB : [file], pane.folderId)}
+                                    onCopyToPane={file => void transferToPane('copy', pane.selectedIds.includes(file.id) ? selectedB : [file], pane.folderId, activeSmartView ? null : activeFolderId)}
+                                    onMoveToPane={file => void transferToPane('move', pane.selectedIds.includes(file.id) ? selectedB : [file], pane.folderId, activeSmartView ? null : activeFolderId)}
+                                    backgroundMenu={backgroundMenu(true)}
+                                    dropFolderId={pane.folderId}
+                                    dropId="pane-second"
+                                />
+                            </div>
+                        </>
+                    )}
+                </section>
+                {infoOn && lay.info === 'right' && (
+                <aside className="cg-info-panel" style={{ width: lay.infoWidth }}>
+                    {panelEditBar(tr('panelInfo'), lay.info, sideOptions, value => layout.set(p => ({ ...p, info: value as PanelSide })))}
+                    <div className="cg-resize-edge" data-side={lay.info} onPointerDown={event => beginResize(event, 'info')} />
+                    <InfoPanel
+                        files={paneB ? pane.files : shownFiles}
+                        selected={activeSelection}
+                        folderId={activePaneFolder}
+                        folderLabel={!paneB && activeSmartView ? currentViewName : undefined}
+                        folders={folders}
+                        onOpen={file => (file.type === 'folder' ? (paneB ? pane.setFolderId(file.id) : goFolderA(file.id)) : handlePreview(file, paneB ? pane.files : shownFiles))}
+                        onDownload={files => files.forEach(file => void queueDownload(file.id, file.name, sourceFolder(file, activePaneFolder), file.size, file.encryption_state ?? file.encryption?.state))}
+                        onTags={files => openTags(files, activePaneFolder)}
+                        onCopyLink={files => copyLinks(files, activePaneFolder)}
+                    />
+                </aside>
+                )}
+                {lay.sidebar === 'right' && !narrow && (
+                    <div className="cg-sidebar-slot">
+                        {panelEditBar(tr('panelSidebar'), lay.sidebar, sideOptions, value => layout.set(p => ({ ...p, sidebar: value as PanelSide })))}
+                        <div className="cg-resize-edge" data-side="right" onPointerDown={event => beginResize(event, 'sidebar')} />
+                <Sidebar
+                    ownerId={accountId}
+                    folders={folders}
+                    groups={groups}
+                    activeFolderId={activeFolderId}
+                    setActiveFolderId={setActiveFolderId}
+                    onDelete={handleFolderDelete}
+                    onRename={(id, name) => setRenameFolder({ id, name })}
+                    onToggleVisibility={async (id, _name, isPublic) => {
+                        try {
+                            await handleFolderToggleVisibility(id, !isPublic);
+                            queryClient.invalidateQueries({ queryKey: ['folders'] });
+                        } catch { /* toast handled in hook */ }
+                    }}
+                    onExportInvite={async (id, _name) => {
+                        try {
+                            const info = await handleExportFolderInvite(id);
+                            try {
+                                await copyToClipboard(info.link);
+                                toast.success(i18n.t('navigation_copy.invite_copied', { link: info.link }));
+                            } catch (e) {
+                                toast.error(i18n.t('navigation_copy.clipboard_error', { error: String(e) }));
+                            }
+                        } catch { /* backend error already toasted in hook */ }
+                    }}
+                    onCreate={handleCreateFolder}
+                    isSyncing={isSyncing}
+                    isConnected={isConnected}
+                    onSync={() => void handleManualSync()}
+                    onLogout={handleLogout}
+                    bandwidth={accountingUnavailable ? null : bandwidth ?? null}
+                    accountingUnavailable={accountingUnavailable}
+                    onAssignFolderToGroup={handleAssignFolderToGroup}
+                    onCreateGroup={handleCreateGroup}
+                    onUpdateGroup={handleUpdateGroup}
+                    onDeleteGroup={handleDeleteGroup}
+                    createFolderRequest={createFolderRequest}
+                    activeSmartView={activeSmartView}
+                    onSmartViewChange={view => { setLinksOwner(null); setActiveSmartView(view); }}
+                    width={lay.sidebarWidth}
+                    side={(lay.sidebar as PanelSide) === 'right' ? 'right' : 'left'}
+                />
+                    </div>
+                )}
+                <ToolZoneBar zone="right" tools={tools} vertical className="cg-toolbar side" />
+            </div>
+            <ToolZoneBar zone="bottom" tools={tools} className="cg-toolbar bottom" />
+            {lay.statusBar === 'bottom' && (
+                <>
+                    {editingLayout && panelEditBar(tr('panelStatus'), lay.statusBar, [{ value: 'top', label: tr('sideTop') }, { value: 'bottom', label: tr('sideBottom') }, { value: 'hidden', label: tr('sideHidden') }], value => layout.set(p => ({ ...p, statusBar: value as 'top' | 'bottom' | 'hidden' })))}
+                <StatusBar files={paneB ? pane.files : shownFiles} selected={activeSelection}
+                    folderName={paneB ? folderName(pane.folderId, folders) : currentViewName}
+                    extra={<>{isSyncing && <span>{tr('refresh')}…</span>}{uploadQueue.some(item => item.status === 'uploading') && <span>↑ {uploadQueue.filter(item => item.status === 'uploading').length}</span>}{downloadQueue.some(item => item.status === 'downloading') && <span>↓ {downloadQueue.filter(item => item.status === 'downloading').length}</span>}</>} />
+                </>
+            )}
                 {transferCenterRequested.current && (
                     <LazyFeatureBoundary nonModal>
                         <LazyTransferCenter
@@ -1221,7 +1613,8 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                         />
                     </LazyFeatureBoundary>
                 )}
-            </section>
+            <LayoutEditPalette tools={tools} />
+            {tagDialog && <TagDialog targets={tagDialog.targets} title={tagDialog.title} onClose={() => setTagDialog(null)} />}
 
             {workspaceKeys !== null && <LazyFeatureBoundary><LazyWorkspaceHub folders={folders} initialKeys={workspaceKeys} initialTab={workspaceInitialTab} initialQuery={workspaceInitialQuery}
                 onClose={() => { setWorkspaceKeys(null); setGuideActionBusy(false); }}
@@ -1310,24 +1703,6 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
             )}
 
             {showHelp && <LazyFeatureBoundary><LazyHelpCenterDialog onClose={() => setShowHelp(false)} onResumeGuide={resumeFirstFileGuide} /></LazyFeatureBoundary>}
-
-            {supporterOfferTrigger && (
-                <LazyFeatureBoundary><SupporterOfferDialog
-                    trigger={supporterOfferTrigger}
-                    onClose={() => setSupporterOfferTrigger(null)}
-                    onOpenSupporter={() => { setSupporterOfferTrigger(null); setSettingsInitialTab('license'); setFocusSupporter(true); setShowSettings(true); }}
-                /></LazyFeatureBoundary>
-            )}
-
-            <DesktopAdBanner
-                suppressed={
-                    uploadQueue.some(item => ['pending', 'cooldown', 'uploading', 'downloading', 'encrypting', 'verifying'].includes(item.status))
-                    || downloadQueue.some(item => ['pending', 'cooldown', 'downloading', 'decrypting', 'verifying'].includes(item.status))
-                    || Boolean(previewFile || playingFile || pdfFile || archiveViewFile || showSettings || showMoveModal || shareFile || showRemoteUpload || showHelp || supporterOfferTrigger || !settings.driveTourSeen)
-                }
-                onSupport={() => { setSettingsInitialTab('license'); setFocusSupporter(true); setShowSettings(true); }}
-                onManualDismiss={() => showSupporterOffer('ad_dismissed')}
-            />
 
             {shareFile && shareOwnerId && (
                 <LazyFeatureBoundary>

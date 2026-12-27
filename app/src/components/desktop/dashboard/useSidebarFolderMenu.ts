@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 interface MenuPosition {
   x: number;
@@ -28,32 +28,7 @@ export function useSidebarFolderMenu(enabled: boolean) {
     action?.();
   }, []);
 
-  useEffect(() => {
-    if (!menuPosition) return;
-    const closeOutside = (event: Event) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
-      setMenuPosition(null);
-    };
-    const dismiss = () => setMenuPosition(null);
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      dismiss();
-      triggerRef.current?.focus();
-    };
-    window.addEventListener('keydown', onEscape, true);
-    window.addEventListener('resize', dismiss);
-    window.addEventListener('pointerdown', closeOutside, true);
-    window.addEventListener('contextmenu', closeOutside, true);
-    return () => {
-      window.removeEventListener('keydown', onEscape, true);
-      window.removeEventListener('resize', dismiss);
-      window.removeEventListener('pointerdown', closeOutside, true);
-      window.removeEventListener('contextmenu', closeOutside, true);
-    };
-  }, [menuPosition]);
+  // Круговое меню само закрывается по щелчку снаружи, Esc и изменению размера окна.
 
   useLayoutEffect(() => {
     if (!menuPosition || !menuRef.current) return;

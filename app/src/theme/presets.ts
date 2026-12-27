@@ -16,9 +16,9 @@ function preset(
 
 /** Built-in theme presets. Keep existing IDs and palettes stable for saved selections. */
 export const BUILTIN_THEMES: CustomTheme[] = [
-  preset('default-dark', 'Default Dark', true,
-    ['#101114', '#1b1c20', '#2aabee', '#63a9ff', '#f7f7f5', '#b2b3ba'],
-    'rgba(255, 255, 255, 0.1)', 'rgba(255, 255, 255, 0.055)'),
+  preset('default-dark', 'Cloudgram', true,
+    ['#111214', '#18191c', '#5aa9ff', '#5aa9ff', '#e6e6e9', '#9a9ba3'],
+    '#2c2e33', '#2a2c31'),
   preset('charcoal', 'Charcoal', true,
     ['#1e1e2e', '#282838', '#6c63ff', '#a78bfa', '#e4e4ef', '#8888a8']),
   preset('nord', 'Nord', true,
