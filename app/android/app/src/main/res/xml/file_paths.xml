@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cloudgram: folders that MainActivity.openFileExternally may hand to other apps
+     through ${applicationId}.fileprovider. Files elsewhere (e.g. the app data folder)
+     are first copied to cache/open-external. Replaces the file Tauri generates. -->
+<paths>
+    <cache-path name="cache" path="." />
+    <files-path name="files" path="." />
+    <external-cache-path name="external_cache" path="." />
+    <external-files-path name="external_files" path="." />
+    <external-path name="external" path="." />
+</paths>

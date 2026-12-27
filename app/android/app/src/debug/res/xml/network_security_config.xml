@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cloudgram (debug): `tauri android dev` loads the page from the computer's
+     dev server over plain HTTP, so debug builds allow cleartext traffic. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

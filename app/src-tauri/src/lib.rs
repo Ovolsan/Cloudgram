@@ -109,8 +109,7 @@ pub mod file_export;
 pub mod file_inventory;
 pub mod fmp4_remux;
 pub mod folder_layout;
-// The cache implementation is supplied only by the private checkout.
-#[rustfmt::skip]
+// Global JNI references (class loader, MainActivity) for the Android bridge.
 #[cfg(target_os = "android")]
 mod jni_cache;
 mod local_cors;
