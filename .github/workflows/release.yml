@@ -1,0 +1,66 @@
+# Выкладывает собранные файлы в релиз GitHub.
+# Запуск вручную: укажите номера запусков «Сборка Cloudgram», из которых взять
+# установщик Windows и APK для Android, и тег релиза.
+name: Релиз Cloudgram
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Тег релиза, например v2026.12.27
+        required: true
+      windows_run:
+        description: Номер запуска сборки с установщиком Windows
+        required: true
+      android_run:
+        description: Номер запуска сборки с APK для Android
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    name: Релиз
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Cloudgram-Windows
+          path: out/windows
+          run-id: ${{ inputs.windows_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Cloudgram-Android
+          path: out/android
+          run-id: ${{ inputs.android_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Файлы релиза
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p files
+          ver="${TAG#v}"
+          exe=$(find out/windows -name '*.exe' | head -n 1)
+          apk=$(find out/android -name '*.apk' | head -n 1)
+          cp "$exe" "files/Cloudgram_${ver}_Windows_x64-setup.exe"
+          cp "$apk" "files/Cloudgram_${ver}_Android_arm64.apk"
+          ls -la files
+        env:
+          TAG: ${{ inputs.tag }}
+      - name: Создать релиз
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          Установка
+          - Windows: запустите Cloudgram_*_Windows_x64-setup.exe. Установщик ставит программу для текущего пользователя.
+          - Android: установите Cloudgram_*_Android_arm64.apk (нужен телефон с 64-битным ARM). APK подписан отладочным ключом.
+          NOTES
+          sed -i 's/^          //' notes.md
+          gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Cloudgram ${TAG#v}" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
