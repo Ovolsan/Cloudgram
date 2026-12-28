@@ -12,8 +12,8 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
-pub const LOG_FILE_NAME: &str = "telegram-drive.log";
-pub const PREVIOUS_LOG_FILE_NAME: &str = "telegram-drive.previous.log";
+pub const LOG_FILE_NAME: &str = "cloudgram.log";
+pub const PREVIOUS_LOG_FILE_NAME: &str = "cloudgram.previous.log";
 /// One rotation is kept, so logs never use more than twice this on disk.
 const MAX_LOG_BYTES: u64 = 1024 * 1024;
 const MAX_LINE_BYTES: usize = 4 * 1024;
@@ -279,4 +279,19 @@ impl Log for AppLogger {
             }
         }
     }
+}
+
+/// Open the folder that holds the log file and return its path, so the user
+/// can send `cloudgram.log` when a transfer fails.
+#[tauri::command]
+pub fn cmd_open_log_folder(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    let folder = match file_path().and_then(|path| path.parent().map(Path::to_path_buf)) {
+        Some(folder) => folder,
+        None => app.path().app_log_dir().map_err(|error| error.to_string())?,
+    };
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    #[cfg(not(target_os = "android"))]
+    crate::startup_failure::open_folder(&folder);
+    Ok(folder.join(LOG_FILE_NAME).display().to_string())
 }

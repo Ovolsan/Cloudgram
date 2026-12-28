@@ -165,8 +165,24 @@ export function FilesSettings({ onRescan }: { onRescan: () => void }) {
             toast.error(String(error).replace(/^\[FOLDER_TEMPLATE_INVALID\]\s*/, ''));
         }
     };
+    const [logPath, setLogPath] = useState('');
+    const openLog = async () => {
+        try {
+            setLogPath(await invoke<string>('cmd_open_log_folder'));
+        } catch (error) {
+            toast.error(String(error));
+        }
+    };
     return (
         <div className="cg-set">
+            <section>
+                <h4>{tr('logTitle')}</h4>
+                <p className="cg-set-hint">{tr('logHint')}</p>
+                <div className="cg-set-row" style={{ gap: 6 }}>
+                    <button type="button" className="cg-btn" onClick={() => void openLog()}>{tr('logOpen')}</button>
+                    {logPath && <code style={{ userSelect: 'text', overflowWrap: 'anywhere' }}>{logPath}</code>}
+                </div>
+            </section>
             <section>
                 <h4>{tr('template')}</h4>
                 <p className="cg-set-hint">{tr('templateHint')}</p>

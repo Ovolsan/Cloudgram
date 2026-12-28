@@ -32,6 +32,8 @@ pub const PART_BYTES: usize = 512 * 1024;
 /// Smaller files finish in seconds and use Telegram's single-request form,
 /// which needs a checksum of the whole file. They are simply sent again.
 pub const RESUMABLE_FROM_BYTES: u64 = 10 * 1024 * 1024;
+/// Times one part is sent again after a lost connection or a server error.
+const PART_RETRIES: u32 = 6;
 /// Parts sent at once, as the Telegram client library does.
 const WORKERS: usize = 4;
 /// Telegram discards the parts of an unfinished upload after some hours. An
@@ -97,23 +99,45 @@ impl PartSink for TelegramSink<'_> {
         self.state
             .wait_for_operation(self.account, operation, "", false)
             .await?;
-        let reply = async {
-            #[cfg(feature = "native-e2e")]
-            if let Some(result) =
-                crate::native_e2e::flood_wait::save_part(file_id, part, &bytes).await
-            {
-                return result;
+        // A part lost with the connection or refused by a temporarily
+        // overloaded server is sent again a few times before the whole
+        // upload is stopped. A 2000 MB file is about 3800 parts, so a single
+        // dropped request must not end it.
+        let mut attempt = 0u32;
+        let reply = loop {
+            let reply = async {
+                #[cfg(feature = "native-e2e")]
+                if let Some(result) =
+                    crate::native_e2e::flood_wait::save_part(file_id, part, &bytes).await
+                {
+                    return result;
+                }
+                self.client
+                    .invoke(&grammers_tl_types::functions::upload::SaveBigFilePart {
+                        file_id,
+                        file_part: part,
+                        file_total_parts: total_parts,
+                        bytes: bytes.clone(),
+                    })
+                    .await
             }
-            self.client
-                .invoke(&grammers_tl_types::functions::upload::SaveBigFilePart {
-                    file_id,
-                    file_part: part,
-                    file_total_parts: total_parts,
-                    bytes,
-                })
-                .await
-        }
-        .await;
+            .await;
+            match &reply {
+                Err(error)
+                    if attempt < PART_RETRIES
+                        && crate::dialog_scan::classify(error)
+                            == crate::dialog_scan::Failure::Transient =>
+                {
+                    attempt += 1;
+                    let delay = Duration::from_secs(1u64 << attempt.min(5));
+                    log::warn!(
+                        "[UPLOAD] Part {part}/{total_parts} failed ({error}); retry {attempt}/{PART_RETRIES} in {delay:?}"
+                    );
+                    tokio::time::sleep(delay).await;
+                }
+                _ => break reply,
+            }
+        };
         match reply {
             Ok(true) => Ok(()),
             Ok(false) => Err("Telegram did not store an uploaded file part".into()),

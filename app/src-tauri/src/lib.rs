@@ -1644,6 +1644,7 @@ pub fn run() {
             commands::cmd_delete_temp_zip,
             commands::cmd_archive_for_upload,
             folder_template::cmd_get_folder_template,
+            app_log::cmd_open_log_folder,
             folder_template::cmd_set_folder_template,
             commands::cmd_apply_proxy_settings,
             commands::cmd_migrate_proxy_secret,

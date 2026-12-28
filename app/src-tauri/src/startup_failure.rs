@@ -33,7 +33,7 @@ pub fn describe(error: &str, log_file: Option<&Path>) -> String {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn open_folder(folder: &Path) {
+pub(crate) fn open_folder(folder: &Path) {
     #[cfg(target_os = "macos")]
     let program = "open";
     #[cfg(target_os = "windows")]

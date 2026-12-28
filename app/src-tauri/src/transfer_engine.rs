@@ -2513,6 +2513,14 @@ pub(crate) fn apply_failure(job: &mut TransferJob, error: String, now: i64) {
     job.speed_bytes_per_sec = 0;
     job.retry_at = None;
     job.error_category = Some(classify_failure(&error));
+    log::warn!(
+        "[TRANSFER] Job {} stopped after {} bytes ({:?}, retry {}): {}",
+        job.id,
+        job.transferred_bytes,
+        job.error_category,
+        job.network_retries,
+        error
+    );
     if job.error_category == Some(TransferErrorCategory::Unlock) {
         job.status = TransferStatus::WaitingForUnlock;
         job.error = Some(error);
@@ -2545,6 +2553,20 @@ pub(crate) fn apply_failure(job: &mut TransferJob, error: String, now: i64) {
     job.error = Some(error);
 }
 
+/// Library errors that mean the connection was lost or Telegram had a
+/// temporary server problem.
+fn is_connection_failure(lower: &str) -> bool {
+    lower.contains("dropped (cancelled)")
+        || lower.contains("request error: transport")
+        || lower.contains("rpc error 500")
+        || lower.contains("rpc error -500")
+        || lower.contains("rpc error 502")
+        || lower.contains("rpc error 503")
+        || lower.contains("timeout")
+        || lower.contains("timed out")
+        || lower.contains("connection")
+}
+
 fn classify_failure(error: &str) -> TransferErrorCategory {
     let lower = error.to_lowercase();
     if error.starts_with("PERSISTENCE_ERROR:") {
@@ -2559,6 +2581,11 @@ fn classify_failure(error: &str) -> TransferErrorCategory {
         TransferErrorCategory::Unlock
     } else if Wait::parse(error).is_some() {
         TransferErrorCategory::RateLimit
+    } else if is_connection_failure(&lower) {
+        // Checked before "cancelled": the Telegram library reports a request
+        // lost with its connection as "dropped (cancelled)", which is a
+        // network problem to retry, not the user cancelling the transfer.
+        TransferErrorCategory::Network
     } else if lower.contains("cancelled") {
         TransferErrorCategory::Cancelled
     } else if lower.contains("no such file") || lower.contains("not found") {

@@ -498,8 +498,14 @@ mod tests {
     #[test]
     fn look_alike_letters_match() {
         let template = FolderTemplate::parse("[TD]").unwrap();
-        assert_eq!(template.display_name("Украина [ТD]").as_deref(), Some("Украина"));
-        assert_eq!(template.display_name("Logos ［td］").as_deref(), Some("Logos"));
+        assert_eq!(
+            template.display_name("Украина [ТD]").as_deref(),
+            Some("Украина")
+        );
+        assert_eq!(
+            template.display_name("Logos ［td］").as_deref(),
+            Some("Logos")
+        );
         assert!(template.display_name("Telegram Desktop").is_none());
     }
 }
