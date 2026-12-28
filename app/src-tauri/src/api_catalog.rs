@@ -394,6 +394,35 @@ pub async fn discover_folders(
             }
         }
     }
+    // The library iterator can stop at a short page; walk the main list and
+    // the archive with raw pages and admit the channels it did not reach.
+    for folder_id in [Some(0), Some(1)] {
+        let walk = crate::dialog_scan::walk_dialog_peers(client, &mut budget, folder_id)
+            .await
+            .map_err(CatalogError::Remote)?;
+        for peer in walk.peers {
+            let Peer::Channel(ref channel) = peer else {
+                continue;
+            };
+            let id = channel.raw.id;
+            if discovered.contains_key(&id) {
+                continue;
+            }
+            if let Some(name) = template.display_name(&channel.raw.title) {
+                let username = channel.raw.username.clone();
+                folders.push(FolderMetadata {
+                    id,
+                    name,
+                    parent_id: None,
+                    is_public: username.is_some(),
+                    username,
+                    group_id: None,
+                    display_order: 0,
+                });
+            }
+            discovered.insert(id, peer.clone());
+        }
+    }
     // Legacy folders are admitted only when their ID is among the current
     // account's dialogs. Names always come from Telegram, never unowned rows.
     let guard = account.clone();

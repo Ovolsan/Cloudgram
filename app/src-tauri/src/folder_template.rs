@@ -51,7 +51,37 @@ pub struct FolderTemplate {
 }
 
 fn eq_ci(a: char, b: char) -> bool {
-    a == b || a.to_lowercase().eq(b.to_lowercase())
+    a == b || fold(a) == fold(b)
+}
+
+/// Case-insensitive form that also treats look-alike letters as equal, so
+/// "[ТD]" typed with a Cyrillic "Т", or fullwidth brackets, still match "[TD]".
+fn fold(c: char) -> char {
+    let c = match c {
+        '［' => '[',
+        '］' => ']',
+        '（' => '(',
+        '）' => ')',
+        '\u{00A0}' | '\u{2007}' | '\u{202F}' => ' ',
+        other => other,
+    };
+    let lower = c.to_lowercase().next().unwrap_or(c);
+    match lower {
+        'а' => 'a',
+        'в' => 'b',
+        'е' | 'ё' => 'e',
+        'к' => 'k',
+        'м' => 'm',
+        'н' => 'h',
+        'о' => 'o',
+        'р' => 'p',
+        'с' => 'c',
+        'т' => 't',
+        'у' => 'y',
+        'х' => 'x',
+        'і' => 'i',
+        other => other,
+    }
 }
 
 impl Default for FolderTemplate {
@@ -463,5 +493,13 @@ mod tests {
         std::fs::write(&path, br#"{"schemaVersion":1,"template":"*"}"#).unwrap();
         assert_eq!(load_from(&path), FolderTemplate::default());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn look_alike_letters_match() {
+        let template = FolderTemplate::parse("[TD]").unwrap();
+        assert_eq!(template.display_name("Украина [ТD]").as_deref(), Some("Украина"));
+        assert_eq!(template.display_name("Logos ［td］").as_deref(), Some("Logos"));
+        assert!(template.display_name("Telegram Desktop").is_none());
     }
 }

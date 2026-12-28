@@ -43,6 +43,7 @@ import { TagDialog, TagFilter } from '../../cloudgram/TagUi';
 import { setTagOwner, tagsOf, useTags, type TagTarget } from '../../cloudgram/tags';
 import { copyMessageLinks } from '../../cloudgram/links';
 import { tr } from '../../cloudgram/strings';
+import { TitleTabs, type PaneLocation } from '../../cloudgram/Tabs';
 import { useTheme } from '../../context/ThemeContext';
 import { userFacingError } from '../../services/userFacingError';
 
@@ -1001,6 +1002,25 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
         : displayedFiles,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [displayedFiles, tagFilter, tagState, activeFolderId]);
+    const smartViewLabels: Record<SmartView, string> = {
+        recents: t('common.recents'),
+        favorites: t('common.favorites'),
+        pinned: t('common.pinned'),
+        offline: t('common.offline_files'),
+        large: t('common.large_files'),
+        old: t('common.old_files'),
+        duplicates: t('common.duplicates'),
+    };
+    const tabLabel = (location: PaneLocation) => location.view
+        ? smartViewLabels[location.view as SmartView] ?? location.view
+        : location.folderId === null
+            ? t('common.saved_messages')
+            : sanitizeDisplayName(folders.find(f => f.id === location.folderId)?.name || t('common.folders'));
+    const openTabLocation = (location: PaneLocation) => {
+        setLinksOwner(null);
+        setActiveFolderId(location.folderId);
+        setActiveSmartView(location.view && location.view in smartViewLabels ? location.view as SmartView : null);
+    };
     const navA = useNavHistory(activeSmartView ? null : activeFolderId, id => { setLinksOwner(null); setActiveSmartView(null); setActiveFolderId(id); });
     const goFolderA = (id: number | null) => { setLinksOwner(null); setActiveSmartView(null); setActiveFolderId(id); };
     useEffect(() => {
@@ -1259,6 +1279,11 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     extra={<>{isSyncing && <span>{tr('refresh')}…</span>}{uploadQueue.some(item => item.status === 'uploading') && <span>↑ {uploadQueue.filter(item => item.status === 'uploading').length}</span>}{downloadQueue.some(item => item.status === 'downloading') && <span>↓ {downloadQueue.filter(item => item.status === 'downloading').length}</span>}</>} />
             )}
             <ToolZoneBar zone="title" tools={tools} />
+            <TitleTabs
+                current={{ folderId: activeFolderId, view: activeSmartView }}
+                labelOf={tabLabel}
+                onOpen={openTabLocation}
+            />
             <ToolZoneBar zone="top" tools={tools} className="cg-toolbar" />
             <div className="cg-workspace">
                 <ToolZoneBar zone="left" tools={tools} vertical className="cg-toolbar side" />

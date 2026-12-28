@@ -166,7 +166,6 @@ pub(crate) async fn invoke_with_retry<R: tl::RemoteCall>(
 }
 
 const ARCHIVE_PAGE: i32 = 100;
-const ARCHIVE_MAX_PAGES: usize = 50;
 
 fn message_key(message: &tl::enums::Message) -> Option<(i32, i32, i64)> {
     let (id, peer, date) = match message {
@@ -221,17 +220,35 @@ fn input_peer(
     }
 }
 
-/// Walk the archive folder (`folder_id = 1`) explicitly. The main walk asks
-/// for all folders already; this pass is a safety net for accounts where the
-/// combined pagination stops early. Returns channel peers and the number of
-/// archived dialogs seen.
-pub(crate) async fn archived_channels(
+/// Result of a raw dialog walk.
+pub(crate) struct DialogWalk {
+    /// Channel, group and user peers in walk order, without duplicates.
+    pub peers: Vec<Peer>,
+    /// Dialogs returned by Telegram.
+    pub seen: usize,
+    /// `count` reported by Telegram, when it sent one.
+    pub total: Option<usize>,
+    /// The walk reached an empty page or the full list.
+    pub complete: bool,
+}
+
+const WALK_MAX_PAGES: usize = 200;
+
+/// Walk one dialog folder (`None`/`Some(0)` main list, `Some(1)` archive)
+/// with raw `messages.getDialogs` pages.
+///
+/// Unlike `DialogIter`, a page shorter than the requested limit does not end
+/// the walk: Telegram often returns fewer dialogs than asked for while more
+/// remain, which used to cut folder discovery short. The walk ends on an
+/// empty page, when a page adds nothing new, or when the offset stops moving.
+pub(crate) async fn walk_dialog_peers(
     client: &grammers_client::Client,
     budget: &mut RetryBudget,
-) -> Result<(Vec<Peer>, usize), String> {
+    folder_id: Option<i32>,
+) -> Result<DialogWalk, String> {
     let mut request = tl::functions::messages::GetDialogs {
         exclude_pinned: false,
-        folder_id: Some(1),
+        folder_id,
         offset_date: 0,
         offset_id: 0,
         offset_peer: tl::enums::InputPeer::Empty,
@@ -239,46 +256,81 @@ pub(crate) async fn archived_channels(
         hash: 0,
     };
     let mut peers = Vec::new();
-    let mut seen = 0usize;
+    let mut known_peers = std::collections::HashSet::new();
+    let mut seen_dialogs = std::collections::HashSet::new();
+    let mut total = None;
+    let mut complete = false;
     let mut last_offset = None;
-    for _ in 0..ARCHIVE_MAX_PAGES {
+    for _ in 0..WALK_MAX_PAGES {
         let response = invoke_with_retry(client, &request, budget).await?;
-        let (dialogs, messages, chats, users, total) = match response {
+        let (dialogs, messages, chats, users, full_list) = match response {
             tl::enums::messages::Dialogs::Dialogs(d) => {
-                (d.dialogs, d.messages, d.chats, d.users, None)
+                (d.dialogs, d.messages, d.chats, d.users, true)
             }
             tl::enums::messages::Dialogs::Slice(d) => {
-                let total = usize::try_from(d.count).ok();
-                (d.dialogs, d.messages, d.chats, d.users, total)
+                total = usize::try_from(d.count).ok();
+                (d.dialogs, d.messages, d.chats, d.users, false)
             }
-            tl::enums::messages::Dialogs::NotModified(_) => break,
+            tl::enums::messages::Dialogs::NotModified(_) => {
+                complete = true;
+                break;
+            }
         };
-        seen += dialogs.len();
         for chat in &chats {
-            if matches!(chat, tl::enums::Chat::Channel(_)) {
+            let (tl::enums::Chat::Channel(tl::types::Channel { id, .. })
+            | tl::enums::Chat::ChannelForbidden(tl::types::ChannelForbidden { id, .. })) = chat
+            else {
+                continue;
+            };
+            if known_peers.insert(*id) {
                 peers.push(Peer::from_raw(chat.clone()));
             }
         }
-        let Some(total) = total else { break };
-        if dialogs.is_empty() || seen >= total {
+        for user in &users {
+            if let tl::enums::User::User(raw) = user {
+                if known_peers.insert(raw.id) {
+                    peers.push(Peer::User(grammers_client::types::User::from_raw(
+                        user.clone(),
+                    )));
+                }
+            }
+        }
+        let mut new_dialogs = 0usize;
+        for dialog in &dialogs {
+            if let tl::enums::Dialog::Dialog(d) = dialog {
+                if seen_dialogs.insert(peer_bare_id(&d.peer)) {
+                    new_dialogs += 1;
+                }
+            }
+        }
+        if full_list || dialogs.is_empty() {
+            complete = true;
             break;
         }
-        let Some(last) = dialogs.iter().rev().find_map(|dialog| match dialog {
-            tl::enums::Dialog::Dialog(d) => Some(d),
-            tl::enums::Dialog::Folder(_) => None,
+        if new_dialogs == 0 {
+            log::warn!("[SCAN] Dialog page added nothing new; stopping");
+            complete = total.is_none_or(|total| seen_dialogs.len() >= total);
+            break;
+        }
+        let Some((last, date)) = dialogs.iter().rev().find_map(|dialog| {
+            let tl::enums::Dialog::Dialog(d) = dialog else {
+                return None;
+            };
+            let peer = peer_bare_id(&d.peer);
+            messages
+                .iter()
+                .filter_map(message_key)
+                .find(|(id, _, message_peer)| *id == d.top_message && *message_peer == peer)
+                .map(|(_, date, _)| (d, date))
         }) else {
+            complete = total.is_none_or(|total| seen_dialogs.len() >= total);
             break;
         };
         let last_peer = peer_bare_id(&last.peer);
-        let date = messages
-            .iter()
-            .filter_map(message_key)
-            .find(|(id, _, peer)| *id == last.top_message && *peer == last_peer)
-            .map(|(_, date, _)| date)
-            .unwrap_or(0);
         let offset = (date, last.top_message, last_peer);
         if last_offset == Some(offset) {
-            log::warn!("[SCAN] Archived dialog pagination made no progress; stopping");
+            log::warn!("[SCAN] Dialog pagination made no progress; stopping");
+            complete = total.is_none_or(|total| seen_dialogs.len() >= total);
             break;
         }
         last_offset = Some(offset);
@@ -287,7 +339,12 @@ pub(crate) async fn archived_channels(
         request.offset_id = last.top_message;
         request.offset_peer = input_peer(&last.peer, &chats, &users);
     }
-    Ok((peers, seen))
+    Ok(DialogWalk {
+        peers,
+        seen: seen_dialogs.len(),
+        total,
+        complete,
+    })
 }
 
 #[cfg(test)]

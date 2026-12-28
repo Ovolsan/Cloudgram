@@ -1030,47 +1030,64 @@ async fn scan_folders(
         None
     };
 
-    // Safety net: walk the archive folder explicitly and admit any channel
-    // the combined walk did not reach.
-    match crate::dialog_scan::archived_channels(&client, &mut budget).await {
-        Ok((archived, archived_count)) => {
-            let mut recovered = 0usize;
-            for peer in archived {
-                let Peer::Channel(channel) = &peer else {
-                    continue;
-                };
-                if peers.contains_key(&channel.raw.id) {
-                    continue;
+    // Safety net: walk the main list and the archive again with raw pages
+    // that do not stop at a short page, and admit every channel the first
+    // walk did not reach. Telegram often answers with fewer dialogs than
+    // requested, which made the library iterator end the walk early.
+    let mut raw_main_complete = false;
+    for (folder_id, label) in [(Some(0), "Main list"), (Some(1), "Archive folder")] {
+        let mut walk_budget = crate::dialog_scan::RetryBudget::interactive();
+        match crate::dialog_scan::walk_dialog_peers(&client, &mut walk_budget, folder_id).await {
+            Ok(walk) => {
+                if folder_id == Some(0) {
+                    raw_main_complete = walk.complete;
                 }
-                recovered += 1;
-                match classify_folder_channel(&template, &known_folders, channel) {
-                    ChannelMatch::Folder(folder) => folders.push(folder),
-                    ChannelMatch::Candidate(candidate) => legacy_candidates.push(candidate),
-                    ChannelMatch::No => {}
+                let mut recovered = 0usize;
+                for peer in walk.peers {
+                    let id = match &peer {
+                        Peer::Channel(channel) => channel.raw.id,
+                        Peer::User(user) => user.raw.id(),
+                        _ => continue,
+                    };
+                    if peers.contains_key(&id) {
+                        continue;
+                    }
+                    if let Peer::Channel(channel) = &peer {
+                        recovered += 1;
+                        match classify_folder_channel(&template, &known_folders, channel) {
+                            ChannelMatch::Folder(folder) => folders.push(folder),
+                            ChannelMatch::Candidate(candidate) => legacy_candidates.push(candidate),
+                            ChannelMatch::No => {}
+                        }
+                    }
+                    peers.insert(id, peer);
                 }
-                peers.insert(channel.raw.id, peer.clone());
-            }
-            log::info!(
-                "[SCAN] Archive folder: {} dialogs, {} channels missing from the main walk",
-                archived_count,
-                recovered
-            );
-        }
-        Err(error) => log::warn!("[SCAN] Archive folder walk failed: {}", error),
-    }
-
-    let complete = walk_error.is_none()
-        && reported_total.is_none_or(|total| {
-            let walked_enough = seen_dialogs >= total;
-            if !walked_enough {
-                log::warn!(
-                    "[SCAN] Dialog walk ended early ({} of {} dialogs); not pruning folders",
-                    seen_dialogs,
-                    total
+                log::info!(
+                    "[SCAN] {}: {} dialogs (reported {:?}, complete {}), {} channels missing from the first walk",
+                    label,
+                    walk.seen,
+                    walk.total,
+                    walk.complete,
+                    recovered
                 );
             }
-            walked_enough
-        });
+            Err(error) => log::warn!("[SCAN] {} walk failed: {}", label, error),
+        }
+    }
+
+    let complete = raw_main_complete
+        || walk_error.is_none()
+            && reported_total.is_none_or(|total| {
+                let walked_enough = seen_dialogs >= total;
+                if !walked_enough {
+                    log::warn!(
+                        "[SCAN] Dialog walk ended early ({} of {} dialogs); not pruning folders",
+                        seen_dialogs,
+                        total
+                    );
+                }
+                walked_enough
+            });
 
     let cache_len =
         crate::commands::utils::publish_peer_snapshot(&state.peer_cache, peers, complete, &account)

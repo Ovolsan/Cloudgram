@@ -176,7 +176,7 @@ export function useTelegramConnection(onLogoutParent: () => void) {
         if (!isConnected) needsReconnectScan.current = true;
         if (!store || !isConnected) return;
 
-        const syncAndRefresh = async () => {
+        const syncAndRefresh = async (force = false) => {
             if (!handleSyncFoldersRef.current) return Promise.resolve();
             if (syncInFlightRef.current) return syncInFlightRef.current;
 
@@ -184,7 +184,7 @@ export function useTelegramConnection(onLogoutParent: () => void) {
                 const lastSyncAt = await store.get<number>('foldersLastSyncedAt');
                 const folderSyncIsFresh = typeof lastSyncAt === 'number'
                     && Date.now() - lastSyncAt < 6 * 60 * 60_000;
-                if (folderSyncIsFresh && !needsReconnectScan.current) return;
+                if (!force && folderSyncIsFresh && !needsReconnectScan.current) return;
                 await handleSyncFoldersRef.current?.(true);
             })().finally(() => {
                 syncInFlightRef.current = null;
@@ -197,7 +197,9 @@ export function useTelegramConnection(onLogoutParent: () => void) {
         // single-shot so it cannot start two Telegram file streams for the same folder.
         if (!initialSyncStartedRef.current || needsReconnectScan.current) {
             initialSyncStartedRef.current = true;
-            void syncAndRefresh();
+            // Every launch rescans the channel list, so folders added or
+            // renamed in Telegram show up without pressing Sync.
+            void syncAndRefresh(true);
         }
 
         const handleVisibilityChange = () => {
