@@ -21,7 +21,7 @@ const ru = {
     emptyPane: 'Здесь пусто', loading: 'Загрузка…', loadError: 'Не удалось загрузить список', choosePaneFolder: 'Папка второй панели',
     copied: 'Скопировано: {{count}}', moved: 'Перемещено: {{count}}', samePane: 'Обе панели показывают одну папку',
     copyProtected: 'Защищённые файлы можно только перемещать',
-    archiving: 'Упаковка «{{name}}»: {{percent}}%', archiveDone: 'Архив готов: {{count}} том(а)', archiveFailed: 'Не удалось упаковать файлы',
+    archiving: 'Упаковка «{{name}}»: {{percent}}%', archiveDone: 'Архив готов: {{count}} том(а)', archiveFailed: 'Не удалось упаковать файлы', archiveCancel: 'Отменить', archiveCancelled: 'Упаковка «{{name}}» отменена',
     // Просьба о поддержке
     supportPill: 'Поддержать автора Cloudgram', supportTitle: 'Поддержите автора',
     supportText: 'Cloudgram бесплатный и без рекламы. Если программа вам помогает, поддержите автора на Patreon: это помогает выпускать обновления.',
@@ -80,7 +80,7 @@ const en: Record<Key, string> = {
     emptyPane: 'Nothing here', loading: 'Loading…', loadError: 'Could not load the list', choosePaneFolder: 'Second pane folder',
     copied: 'Copied: {{count}}', moved: 'Moved: {{count}}', samePane: 'Both panes show the same folder',
     copyProtected: 'Protected files can only be moved',
-    archiving: 'Packing “{{name}}”: {{percent}}%', archiveDone: 'Archive ready: {{count}} volume(s)', archiveFailed: 'Could not pack the files',
+    archiving: 'Packing “{{name}}”: {{percent}}%', archiveDone: 'Archive ready: {{count}} volume(s)', archiveFailed: 'Could not pack the files', archiveCancel: 'Cancel', archiveCancelled: 'Packing “{{name}}” cancelled',
     supportPill: 'Support the author of Cloudgram', supportTitle: 'Support the author',
     supportText: 'Cloudgram is free and has no ads. If it helps you, please support the author on Patreon: it keeps updates coming.',
     supportPatreon: 'Patreon', supportLater: 'Later', supportNever: 'Never',

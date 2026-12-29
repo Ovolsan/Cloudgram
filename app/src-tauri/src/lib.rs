@@ -1643,6 +1643,7 @@ pub fn run() {
             commands::cmd_zip_folder,
             commands::cmd_delete_temp_zip,
             commands::cmd_archive_for_upload,
+            commands::cmd_cancel_archive,
             folder_template::cmd_get_folder_template,
             app_log::cmd_open_log_folder,
             folder_template::cmd_set_folder_template,

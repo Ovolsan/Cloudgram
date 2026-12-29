@@ -42,6 +42,31 @@ pub struct ArchiveProgress {
     pub archive_name: String,
     pub processed_bytes: u64,
     pub total_bytes: u64,
+    /// The file being read right now, relative to the archive root.
+    pub current_file: String,
+}
+
+pub const ARCHIVE_CANCELLED: &str = "ARCHIVE_CANCELLED";
+/// A single open or read slower than this is written to the log.
+const SLOW_STEP: Duration = Duration::from_secs(5);
+
+/// Archive names whose packing the user asked to stop.
+static CANCELLED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn cancel_requested(name: &str) -> bool {
+    CANCELLED
+        .lock()
+        .map(|set| set.contains(name))
+        .unwrap_or(false)
+}
+
+/// Stop packing the archive started under `archive_name`.
+#[tauri::command]
+pub fn cmd_cancel_archive(archive_name: String) {
+    if let Ok(mut set) = CANCELLED.lock() {
+        set.insert(archive_name);
+    }
 }
 
 /// Extensions whose content is already compressed: stored, not deflated.
@@ -400,7 +425,8 @@ pub(crate) fn write_archive(
     directory: &Path,
     base: &str,
     volume_size: u64,
-    progress: &mut dyn FnMut(u64),
+    progress: &mut dyn FnMut(u64, &str),
+    stop: &dyn Fn() -> bool,
 ) -> Result<Vec<PathBuf>, String> {
     let mut writer = zip::ZipWriter::new(BufWriter::with_capacity(
         1024 * 1024,
@@ -431,13 +457,36 @@ pub(crate) fn write_archive(
             writer
                 .start_file(&entry.name, options)
                 .map_err(|error| tagged(ARCHIVE_FAILED, format!("{}: {error}", entry.name)))?;
+            progress(processed, &entry.name);
+            let opened = Instant::now();
             let mut source = File::open(&entry.source)
                 .map_err(|error| io_error(&format!("opening {}", entry.name), error))?;
+            if opened.elapsed() >= SLOW_STEP {
+                log::warn!(
+                    "[ARCHIVE] Opening {} took {:?}",
+                    entry.name,
+                    opened.elapsed()
+                );
+            }
             let mut copied = 0u64;
+            let mut slow_reported = false;
             loop {
+                if stop() {
+                    return Err(tagged(ARCHIVE_CANCELLED, "Packing was cancelled"));
+                }
+                let started = Instant::now();
                 let read = source
                     .read(&mut buffer)
                     .map_err(|error| io_error(&format!("reading {}", entry.name), error))?;
+                if !slow_reported && started.elapsed() >= SLOW_STEP {
+                    slow_reported = true;
+                    log::warn!(
+                        "[ARCHIVE] Reading {} is slow: {:?} for one block after {} bytes (cloud or network drive?)",
+                        entry.name,
+                        started.elapsed(),
+                        copied
+                    );
+                }
                 if read == 0 {
                     break;
                 }
@@ -452,7 +501,7 @@ pub(crate) fn write_archive(
                     .write_all(&buffer[..read])
                     .map_err(|error| io_error(&format!("writing {}", entry.name), error))?;
                 processed += read as u64;
-                progress(processed);
+                progress(processed, &entry.name);
             }
             if copied != entry.size {
                 return Err(tagged(
@@ -588,10 +637,17 @@ pub async fn cmd_archive_for_upload(
                 temporaries.extend(temporary);
                 sources.push(local);
             }
+            let listed = Instant::now();
             let (entries, total) = collect_entries(&sources)?;
             if entries.is_empty() {
                 return Err(tagged(ARCHIVE_INVALID_SOURCE, "Nothing to archive"));
             }
+            log::warn!(
+                "[ARCHIVE] Packing {} entries, {} bytes (listed in {:?})",
+                entries.len(),
+                total,
+                listed.elapsed()
+            );
             #[cfg(not(target_os = "ios"))]
             {
                 let required = total
@@ -611,26 +667,44 @@ pub async fn cmd_archive_for_upload(
                     ));
                 }
             }
-            let emit = |processed: u64| {
+            let emit = |processed: u64, current: &str| {
                 let _ = progress_app.emit(
                     ARCHIVE_PROGRESS_EVENT,
                     ArchiveProgress {
                         archive_name: event_name.clone(),
                         processed_bytes: processed,
                         total_bytes: total,
+                        current_file: current.to_string(),
                     },
                 );
             };
-            emit(0);
+            emit(0, "");
             let mut last = Instant::now();
-            let mut report = |processed: u64| {
-                if last.elapsed() >= Duration::from_millis(200) {
+            let mut last_file = String::new();
+            let mut report = |processed: u64, current: &str| {
+                if current != last_file || last.elapsed() >= Duration::from_millis(200) {
                     last = Instant::now();
-                    emit(processed);
+                    last_file = current.to_string();
+                    emit(processed, current);
                 }
             };
-            let paths = write_archive(&entries, &directory, &task_base, volume_size, &mut report)?;
-            emit(total);
+            let stop_name = event_name.clone();
+            let stop = move || cancel_requested(&stop_name);
+            let started = Instant::now();
+            let paths = write_archive(
+                &entries,
+                &directory,
+                &task_base,
+                volume_size,
+                &mut report,
+                &stop,
+            )?;
+            emit(total, "");
+            log::warn!(
+                "[ARCHIVE] Packed {} bytes in {:?}",
+                total,
+                started.elapsed()
+            );
             log::info!(
                 "Archived {} entries ({} bytes) into {} artifact(s)",
                 entries.len(),
@@ -648,6 +722,12 @@ pub async fn cmd_archive_for_upload(
     .map_err(|error| tagged(ARCHIVE_FAILED, format!("Archive task failed: {error}")))
     .and_then(|result| result);
 
+    if let Ok(mut set) = CANCELLED.lock() {
+        set.remove(&archive_name);
+    }
+    if let Err(error) = &outcome {
+        log::warn!("[ARCHIVE] Packing failed: {error}");
+    }
     let cleanup = || {
         remove_volumes(&artifact_directory, &base);
         let _ = std::fs::remove_dir(&artifact_directory);
@@ -720,7 +800,15 @@ mod tests {
         let (entries, total) = collect_entries(&[folder, loose]).unwrap();
         assert_eq!(total, 17 + 1000 + 5);
         let mut calls = 0;
-        let paths = write_archive(&entries, &out, "bundle", 1 << 30, &mut |_| calls += 1).unwrap();
+        let paths = write_archive(
+            &entries,
+            &out,
+            "bundle",
+            1 << 30,
+            &mut |_, _| calls += 1,
+            &|| false,
+        )
+        .unwrap();
         assert!(calls > 0);
         assert_eq!(paths, vec![out.join("bundle.zip")]);
 
@@ -768,7 +856,8 @@ mod tests {
 
         let volume = 32 * 1024;
         let (entries, _) = collect_entries(&[first, second]).unwrap();
-        let paths = write_archive(&entries, &out, "big", volume, &mut |_| {}).unwrap();
+        let paths =
+            write_archive(&entries, &out, "big", volume, &mut |_, _| {}, &|| false).unwrap();
         assert!(paths.len() >= 4, "expected several volumes: {paths:?}");
         for (index, path) in paths.iter().enumerate() {
             assert_eq!(
@@ -831,7 +920,8 @@ mod tests {
         entries[0].size = 3;
         let out = root.join("out");
         std::fs::create_dir(&out).unwrap();
-        let error = write_archive(&entries, &out, "a", 1 << 20, &mut |_| {}).unwrap_err();
+        let error =
+            write_archive(&entries, &out, "a", 1 << 20, &mut |_, _| {}, &|| false).unwrap_err();
         assert!(error.starts_with("[ARCHIVE_SOURCE_CHANGED]"), "{error}");
         assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(root);

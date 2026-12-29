@@ -8,7 +8,7 @@ import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { DropUploadResult, DroppedPathValidation, QueueItem, UploadProtectionIntent } from '../types';
-import { isAndroidPlatform, showFileDialogFallback, pickWithFallback } from '../utils';
+import { formatBytes, isAndroidPlatform, showFileDialogFallback, pickWithFallback } from '../utils';
 import { useSettings } from '../context/SettingsContext';
 import type { Store } from '@tauri-apps/plugin-store';
 import { useTranslation } from 'react-i18next';
@@ -599,13 +599,20 @@ export function useFileUpload(
         // Защищённые файлы получают служебную оболочку, поэтому их тома чуть меньше предела Telegram.
         // Telegram's limit for a regular account is 4000 parts of 512 KiB.
         const volumeBytes = settings.encryptionDefaultMode === 'standard' ? 4000 * 512 * 1024 : 2_080_000_000;
-        const toastId = toast.loading(tr('archiving', { name, percent: 0 }));
+        const cancelAction = { label: tr('archiveCancel'), onClick: () => void invoke('cmd_cancel_archive', { archiveName: name }).catch(() => undefined) };
+        const toastId = toast.loading(tr('archiving', { name, percent: 0 }), { action: cancelAction, duration: Infinity });
         let stop: UnlistenFn | undefined;
         try {
-            stop = await listen<{ archiveName: string; processedBytes: number; totalBytes: number }>('archive-progress', ({ payload }) => {
+            stop = await listen<{ archiveName: string; processedBytes: number; totalBytes: number; currentFile?: string }>('archive-progress', ({ payload }) => {
                 if (payload.archiveName !== name) return;
                 const percent = Math.min(100, Math.floor((payload.processedBytes * 100) / Math.max(1, payload.totalBytes)));
-                toast.loading(tr('archiving', { name, percent }), { id: toastId });
+                const file = payload.currentFile ? payload.currentFile.split('/').pop() : '';
+                toast.loading(tr('archiving', { name, percent }), {
+                    id: toastId,
+                    action: cancelAction,
+                    duration: Infinity,
+                    description: file ? `${file} · ${formatBytes(payload.processedBytes)} / ${formatBytes(payload.totalBytes)}` : undefined,
+                });
             });
         } catch { /* без хода упаковки */ }
         let volumes: string[];
@@ -613,11 +620,15 @@ export function useFileUpload(
             volumes = await invoke<string[]>('cmd_archive_for_upload', { paths, archiveName: name, volumeBytes });
         } catch (error) {
             stop?.();
-            toast.error(`${tr('archiveFailed')}: ${userFacingError(error, t)}`, { id: toastId });
+            if (String(error).includes('ARCHIVE_CANCELLED')) {
+                toast.info(tr('archiveCancelled', { name }), { id: toastId, action: undefined, description: undefined, duration: 4000 });
+            } else {
+                toast.error(`${tr('archiveFailed')}: ${userFacingError(error, t)}`, { id: toastId, action: undefined, description: undefined, duration: 8000 });
+            }
             return 0;
         }
         stop?.();
-        toast.success(tr('archiveDone', { count: volumes.length }), { id: toastId });
+        toast.success(tr('archiveDone', { count: volumes.length }), { id: toastId, action: undefined, description: undefined, duration: 4000 });
         const discard = () => Promise.all(volumes.map(path => invoke('cmd_delete_temp_zip', { path }).catch(() => undefined)));
         if (!isCurrent()) { await discard(); return 0; }
         const protection = await chooseAndStageProtection(volumes.length);

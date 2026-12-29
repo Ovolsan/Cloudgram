@@ -288,7 +288,10 @@ pub fn cmd_open_log_folder(app: tauri::AppHandle) -> Result<String, String> {
     use tauri::Manager;
     let folder = match file_path().and_then(|path| path.parent().map(Path::to_path_buf)) {
         Some(folder) => folder,
-        None => app.path().app_log_dir().map_err(|error| error.to_string())?,
+        None => app
+            .path()
+            .app_log_dir()
+            .map_err(|error| error.to_string())?,
     };
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     #[cfg(not(target_os = "android"))]
