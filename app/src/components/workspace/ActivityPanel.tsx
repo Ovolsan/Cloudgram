@@ -118,7 +118,7 @@ export function ActivityPanel({ ownerId }: { ownerId: string }) {
     {data && <section className="space-y-3"><button type="button" className={button} onClick={() => setPreview(report ? null : { ownerId, text: redactedTransferReport(data, !query.isError) })}>{t('activity.diagnostics')}</button>{report && <><p className="max-w-3xl text-sm leading-relaxed text-telegram-subtext">{t('activity.diagnostics_description')}</p><textarea readOnly rows={8} value={report} aria-label={t('activity.report_label')} className="w-full rounded-xl border border-telegram-border bg-telegram-surface p-3 font-mono text-xs" /><button type="button" disabled={busy} className={`${button} flex items-center gap-2`} onClick={() => void perform(() => writeText(report), t('activity.report_copied'))}><Copy className="h-4 w-4" />{t('activity.copy_report')}</button>
       <button type="button" className={button} disabled={busy} onClick={() => void perform(async () => {
         const { openUrl } = await import('@tauri-apps/plugin-opener');
-        await openUrl('https://github.com/caamer20/Telegram-Drive/blob/main/Docs/INCIDENT_AND_RELEASE_RECOVERY.md#interrupted-transfers-sync-conflicts-or-unexpected-deletions');
+        await openUrl('https://github.com/Ovolsan/Cloudgram/blob/main/Docs/INCIDENT_AND_RELEASE_RECOVERY.md#interrupted-transfers-sync-conflicts-or-unexpected-deletions');
       })}>{t('activity.troubleshooting_guide')}</button></>}</section>}
   </section>;
 }

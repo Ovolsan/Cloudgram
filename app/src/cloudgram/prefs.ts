@@ -87,11 +87,11 @@ export interface LayoutPrefs {
 export const DEFAULT_TOOLS: Record<ToolZone, string[]> = {
     title: ['back', 'forward', 'up', '|', 'refresh'],
     top: ['upload', 'uploadFolder', 'remoteUpload', 'newFolder', '|', 'download', 'copyToPane', 'moveToPane', 'moveTo', 'rename', 'delete', '|',
-        'copyLink', 'tags', 'share', '|', 'viewList', 'viewGrid', '|', 'secondPane', 'infoPanel', '|', 'library', 'transfers', '|', 'layoutEdit', 'settings'],
+        'copyLink', 'tags', 'share', '|', 'viewList', 'viewGrid', '|', 'secondPane', 'infoPanel', '|', 'library', '|', 'layoutEdit', 'settings'],
     left: [],
     right: [],
     bottom: [],
-    hidden: ['downloadFolder', 'selectAll', 'theme', 'shortcuts', 'help'],
+    hidden: ['transfers', 'downloadFolder', 'selectAll', 'theme', 'shortcuts', 'help'],
 };
 export const DEFAULT_LAYOUT: LayoutPrefs = {
     tools: DEFAULT_TOOLS,

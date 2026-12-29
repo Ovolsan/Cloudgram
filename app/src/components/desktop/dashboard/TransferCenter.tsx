@@ -10,9 +10,14 @@ import type { DownloadItem, QueueItem, TelegramFolder } from '../../../types';
 import { formatBytes } from '../../../utils';
 import { Badge, Button, IconButton, Progress } from '../../ui';
 import { stopControlShortcuts } from './useTopBarController';
+import { tr } from '../../../cloudgram/strings';
+import { uploadSources } from '../../../cloudgram/uploadSources';
 
 interface TransferCenterProps {
   openRequest?: number;
+  /** Cloudgram: окно передач открывается значком облака и закрывается им же. */
+  open?: boolean;
+  onClose?: () => void;
   strictOrder?: boolean;
   uploads: QueueItem[];
   downloads: DownloadItem[];
@@ -156,6 +161,9 @@ function TransferRow({
     : folders.find(folder => folder.id === item.folderId)?.name;
   const protection = 'filename' in item ? item.protectionMode : item.protection?.mode;
   const protectionLabel = t(`settings.encryption_mode_${['vault', 'passphrase', 'vault_and_passphrase'].includes(protection || '') ? protection : 'standard'}`);
+  const sourceText = 'filename' in item
+    ? item.savePath ?? null
+    : (uploadSources(item.id) ?? [item.url || item.path]).join('\n');
   const active = isTransferStage(item.status);
   const speed = active && item.speedBytesPerSec && item.speedBytesPerSec > 0
     ? formatBytes(item.speedBytesPerSec)
@@ -183,13 +191,15 @@ function TransferRow({
         </div>
       </div>
       <TransferProgress item={item} label={name} />
-      {direction === 'upload' && (destination || protection) && (
+      {(direction === 'upload' || destination || 'savePath' in item) && (
         <details className="group rounded-control border border-app-border-subtle bg-app-surface-sunken/25 px-3 py-2">
           <summary className="flex min-h-7 cursor-pointer list-none items-center gap-1.5 text-badge font-medium text-app-text-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent">
             <ChevronDown className="h-3.5 w-3.5 group-open:rotate-180" aria-hidden="true" />
             {t('activity.details')}
           </summary>
           <dl className="mt-2 grid gap-2 border-t border-app-border-subtle pt-2 text-metadata sm:grid-cols-2">
+            {sourceText && <div className="min-w-0 sm:col-span-2"><dt className="text-app-text-tertiary">{direction === 'upload' ? tr('transferSource') : tr('transferSaveTo')}</dt><dd className="break-all text-app-text" style={{ userSelect: 'text' }}>{sourceText}</dd></div>}
+            {typeof item.totalBytes === 'number' && item.totalBytes > 0 && <div className="min-w-0"><dt className="text-app-text-tertiary">{tr('transferSize')}</dt><dd className="truncate text-app-text tabular-nums" title={`${item.totalBytes.toLocaleString()} B`}>{formatBytes(item.totalBytes)}</dd></div>}
             {destination && <div className="min-w-0"><dt className="text-app-text-tertiary">{t('files.destination_folder')}</dt><dd className="truncate text-app-text" title={destination}>{destination}</dd></div>}
             {protection && <div className="min-w-0"><dt className="text-app-text-tertiary">{t('settings.tab_encryption')}</dt><dd className="truncate text-app-text">{protectionLabel}</dd></div>}
           </dl>
@@ -255,6 +265,8 @@ function TransferQueueSection({
 
 export function TransferCenter({
   openRequest = 0,
+  open,
+  onClose,
   strictOrder,
   uploads,
   downloads,
@@ -276,7 +288,11 @@ export function TransferCenter({
 }: TransferCenterProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(true);
-  const [sortOrder, setSortOrder] = useState<TransferSortOrder>('oldest');
+  const [sortOrder, setSortOrderState] = useState<TransferSortOrder>(() => localStorage.getItem('cg-transfer-sort') === 'oldest' ? 'oldest' : 'newest');
+  const setSortOrder = (order: TransferSortOrder) => {
+    setSortOrderState(order);
+    try { localStorage.setItem('cg-transfer-sort', order); } catch { /* порядок не сохранится */ }
+  };
   const sortedUploads = useMemo(() => {
     if (!strictOrder) return sortTransfers(uploads, sortOrder);
     const head = uploads.filter(item => !['success', 'cancelled'].includes(item.status))
@@ -289,7 +305,9 @@ export function TransferCenter({
   useEffect(() => {
     if (openRequest > 0) setExpanded(true);
   }, [openRequest]);
-  if (uploads.length === 0 && downloads.length === 0) return null;
+  const popover = open !== undefined;
+  if (popover && !open) return null;
+  if (!popover && uploads.length === 0 && downloads.length === 0) return null;
 
   const activeUploads = uploads.filter(item => item.status === 'pending' || isTransferStage(item.status)).length;
   const activeDownloads = downloads.filter(item => item.status === 'pending' || isTransferStage(item.status)).length;
@@ -321,7 +339,7 @@ export function TransferCenter({
     + (aggregateSpeed > 0 ? ` · ${formatBytes(aggregateSpeed)}/s` : '');
 
   return (
-    <aside data-testid="transfer-center" data-ui-motion onKeyDown={stopControlShortcuts} className="desktop-transfers ui-enter mt-auto flex max-h-[min(44dvh,26rem)] shrink-0 flex-col overflow-hidden border-t border-app-border bg-app-surface" aria-label={t('activity.title')}>
+    <aside data-testid="transfer-center" data-ui-motion onKeyDown={event => { if (popover && event.key === 'Escape') onClose?.(); stopControlShortcuts(event); }} className={popover ? 'cg-transfers-pop flex flex-col overflow-hidden' : 'desktop-transfers ui-enter mt-auto flex max-h-[min(44dvh,26rem)] shrink-0 flex-col overflow-hidden border-t border-app-border bg-app-surface'} aria-label={t('activity.title')}>
       <header className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-2 lg:px-5">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-app-selected text-app-accent" aria-hidden="true"><ArrowUpDown className="h-4 w-4" /></div>
         <div className="min-w-0 flex-1">
@@ -334,7 +352,9 @@ export function TransferCenter({
         </div>}
         {expanded && uploads.some(item => canCancelTransfer(item) && item.status !== 'paused') && <QueuePlaybackAction direction="upload" onClick={onPauseUploads} header />}
         {expanded && pausedUploads > 0 && <QueuePlaybackAction direction="upload" onClick={onResumeUploads} paused header />}
-        <button type="button" className="quiet-control flex min-h-8 items-center gap-1.5 px-2 text-metadata font-semibold text-app-accent"
+        {popover ? (
+          <button type="button" className="quiet-control flex min-h-8 items-center px-2 text-app-text-secondary" aria-label={t('common.close')} onClick={onClose}><X className="h-4 w-4" /></button>
+        ) : <button type="button" className="quiet-control flex min-h-8 items-center gap-1.5 px-2 text-metadata font-semibold text-app-accent"
           aria-label={toggleLabel}
           aria-expanded={expanded}
           aria-controls={expanded ? 'desktop-transfer-details' : undefined}
@@ -342,7 +362,7 @@ export function TransferCenter({
         >
           {!expanded && toggleLabel}
           {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
-        </button>
+        </button>}
       </header>
 
       {expanded && (
@@ -355,7 +375,8 @@ export function TransferCenter({
         <div id="desktop-transfer-details" data-ui-motion className="ui-enter min-h-0 flex-1 overflow-y-auto">
           {uploads.length > 0 && <TransferQueueSection direction="upload" items={sortedUploads} paused={pausedUploads} folders={folders} onPause={onPauseUploads} onResume={onResumeUploads} onCancelAll={onCancelUploads} onClear={onClearUploads} onCancel={onCancelUpload} onRetry={onRetryUpload} onRetryFailed={onRetryFailedUploads} retryBusy={retryingFailedUploads} />}
           {downloads.length > 0 && <TransferQueueSection direction="download" items={sortedDownloads} paused={pausedDownloads} folders={folders} onPause={onPauseDownloads} onResume={onResumeDownloads} onCancelAll={onCancelDownloads} onClear={onClearDownloads} onCancel={onCancelDownload} onRetry={onRetryDownload} />}
-          {allComplete && (
+          {uploads.length === 0 && downloads.length === 0 && <p className="px-4 py-5 text-center text-sm text-app-text-secondary">{t('activity.empty')}</p>}
+          {allComplete && items.length > 0 && (
             <div className="flex items-center gap-3 border-t border-app-border-subtle px-4 py-3 text-sm" role="status">
               <CheckCircle2 className="h-5 w-5 shrink-0 text-app-success" aria-hidden="true" />
               <span className="font-medium text-app-text">{t('activity.status_completed')}</span>

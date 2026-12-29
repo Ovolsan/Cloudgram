@@ -112,5 +112,5 @@ export function TitleTabs({ current, labelOf, onOpen }: {
     );
 
     if (hasDesktopWindow) return host ? createPortal(strip, host) : null;
-    return <div className="cg-tabs-inline">{strip}</div>;
+    return <div className="cg-tabs-inline"><div id="cg-brand-slot" className="cg-brand-slot" />{strip}</div>;
 }

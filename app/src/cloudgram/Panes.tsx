@@ -21,7 +21,7 @@ export function folderName(folderId: number | null, folders: TelegramFolder[]): 
 }
 
 /** Путь к папке: «Cloudgram › Папка». По щелчку на последнем звене — список всех папок для перехода. */
-export function Breadcrumb({ folders, folderId, label, onNavigate }: { folders: TelegramFolder[]; folderId: number | null; label?: string; onNavigate: (id: number | null) => void }) {
+export function Breadcrumb({ folders, folderId, label, onNavigate, onRoot }: { folders: TelegramFolder[]; folderId: number | null; label?: string; onNavigate: (id: number | null) => void; onRoot?: () => void }) {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => {
@@ -32,13 +32,14 @@ export function Breadcrumb({ folders, folderId, label, onNavigate }: { folders: 
     }, [open]);
     return (
         <div className="cg-breadcrumb" ref={ref}>
-            <button type="button" className="cg-crumb" onClick={() => onNavigate(null)}><Cloud size={14} /> {tr('brand')}</button>
+            <button type="button" className="cg-crumb" title={tr('allFolders')} onClick={() => (onRoot ? onRoot() : onNavigate(null))}><Cloud size={14} /> {tr('brand')}</button>
             <ChevronRight size={13} className="cg-crumb-sep" />
             <button type="button" className="cg-crumb current" onClick={() => setOpen(o => !o)} title={label ?? folderName(folderId, folders)}>
                 <span className="truncate">{label ?? folderName(folderId, folders)}</span><ChevronDown size={13} />
             </button>
             {open && (
                 <div className="cg-dropdown cg-crumb-list">
+                    {onRoot && <button type="button" className="cg-menu-row" onClick={() => { onRoot(); setOpen(false); }}><Folder size={14} /> {tr('allFolders')}</button>}
                     <button type="button" className="cg-menu-row" onClick={() => { onNavigate(null); setOpen(false); }}><Cloud size={14} /> {tr('savedMessages')}</button>
                     {folders.map(folder => (
                         <button key={folder.id} type="button" className={`cg-menu-row${folder.id === folderId ? ' on' : ''}`} onClick={() => { onNavigate(folder.id); setOpen(false); }}>

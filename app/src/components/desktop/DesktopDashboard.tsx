@@ -40,10 +40,11 @@ import { layout, layoutEditing, type PanelSide } from '../../cloudgram/prefs';
 import { ToolZoneBar, LayoutEditPalette, type ToolDef } from '../../cloudgram/ToolZones';
 import { Breadcrumb, folderName, InfoPanel, StatusBar, useNavHistory, useSecondPane } from '../../cloudgram/Panes';
 import { TagDialog, TagFilter } from '../../cloudgram/TagUi';
-import { setTagOwner, tagsOf, useTags, type TagTarget } from '../../cloudgram/tags';
+import { rememberTagged, setTagOwner, taggedItems, tagsMatching, tagsOf, useTags, type TagTarget } from '../../cloudgram/tags';
 import { copyMessageLinks } from '../../cloudgram/links';
 import { tr } from '../../cloudgram/strings';
 import { TitleTabs, type PaneLocation } from '../../cloudgram/Tabs';
+import { CloudButton } from '../../cloudgram/CloudButton';
 import { useTheme } from '../../context/ThemeContext';
 import { userFacingError } from '../../services/userFacingError';
 
@@ -171,6 +172,19 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('general');
     const [focusSupporter, setFocusSupporter] = useState(false);
     const [transferCenterOpenRequest, setTransferCenterOpenRequest] = useState(0);
+    const [transfersOpen, setTransfersOpen] = useState(false);
+    const [crossFocus, setCrossFocus] = useState<string | null>(null);
+    useEffect(() => { if (transferCenterOpenRequest > 0) setTransfersOpen(true); }, [transferCenterOpenRequest]);
+    useEffect(() => {
+        if (!transfersOpen) return;
+        const onDown = (event: PointerEvent) => {
+            const target = event.target as HTMLElement | null;
+            if (target?.closest('.cg-transfers-pop, .cg-cloud-btn, [role="dialog"], [data-sonner-toaster]')) return;
+            setTransfersOpen(false);
+        };
+        window.addEventListener('pointerdown', onDown, true);
+        return () => window.removeEventListener('pointerdown', onDown, true);
+    }, [transfersOpen]);
     const [showShortcuts, setShowShortcuts] = useState(false);
     const [showHelp, setShowHelp] = useState(false);
     const [pendingGuideAction, setPendingGuideAction] = useState<{ ownerId: string; file: DriveGuideFileRef; action: 'open' } | null>(null);
@@ -184,6 +198,11 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     const [linkView, setLinkView] = useState<'list' | 'grid'>('list');
     const [insightSummary, setInsightSummary] = useState<{ scope: string; count: number; complete: boolean } | null>(null);
     const [searchTerm, setSearchTerm] = useState("");
+    const [tagFilter, setTagFilter] = useState<string[]>([]);
+    const [rootView, setRootView] = useState(false);
+    const tagState = useTags();
+    const matchedTags = useMemo(() => tagsMatching(searchTerm, tagState), [searchTerm, tagState]);
+    const tagCross = tagFilter.length > 0 || matchedTags.length > 0;
     const [searchFilters, setSearchFilters] = useState<FileSearchFilters>(DEFAULT_SEARCH_FILTERS);
     const search = useGlobalFileSearch(searchTerm, searchFilters, accountId);
     const searchResults = search.results;
@@ -382,7 +401,9 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
         return filterAndRankFiles(allFiles, searchTerm, searchFilters);
     }, [allFiles, searchResults, searchTerm, searchFilters]);
     const isCrossFolderView = activeSmartView !== null
-        || searchFilters.scope === 'all';
+        || searchFilters.scope === 'all'
+        || tagCross
+        || rootView;
     useEffect(() => { if (isCrossFolderView) setSelectedIds([]); }, [isCrossFolderView]);
 
     const handleManualSync = useCallback(async () => {
@@ -410,7 +431,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     // Keep the user's sort and expanded state across empty queues. Native
     // navigation can also request the panel before any transfers arrive.
     const transferCenterRequested = useRef(false);
-    if (transferCenterOpenRequest || uploadQueue.length || downloadQueue.length) transferCenterRequested.current = true;
+    if (transfersOpen) transferCenterRequested.current = true;
 
     useEffect(() => {
         if (!settingsLoaded || !accountId || driveGuideProgressFor(settings, accountId)) return;
@@ -533,12 +554,17 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
         e.stopPropagation();
         const filesSource = orderedFiles.length > 0 ? orderedFiles : displayedFiles;
         if (isCrossFolderView) {
-            clearSelection();
             if (file.type === 'folder') {
+                clearSelection();
+                setRootView(false);
+                setTagFilter([]);
+                if (matchedTags.length) setSearchTerm('');
                 setActiveSmartView(null);
                 setActiveFolderId(file.id);
             } else {
-                handlePreview(file, filesSource);
+                // Щелчок выбирает файл для панели сведений, двойной щелчок открывает его.
+                setCrossFocus(`${file.folder_id ?? 'home'}:${file.id}`);
+                setSelectedIds([file.id]);
             }
             return;
         }
@@ -986,22 +1012,51 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
 
     // ---------- Cloudgram: файловый менеджер с двумя панелями ----------
     setTagOwner(accountId);
-    const tagState = useTags();
     const editingLayout = layoutEditing.use().on;
     const { toggleTheme } = useTheme();
     const infoOn = lay.info !== 'hidden' && !narrow;
     const pane = useSecondPane(accountId, secondPaneOn, queueBulkDownload);
     const paneB = secondPaneOn && activePane === 'b';
-    const [tagFilter, setTagFilter] = useState<string[]>([]);
     const [tagDialog, setTagDialog] = useState<{ targets: TagTarget[]; title: string } | null>(null);
     const fileTarget = (file: TelegramFile, folder: number | null): TagTarget => file.type === 'folder'
-        ? { kind: 'folder', folderId: file.id }
-        : { kind: 'file', folderId: sourceFolder(file, folder), messageId: file.id, name: file.name, size: file.size };
-    const shownFiles = useMemo(() => tagFilter.length
-        ? displayedFiles.filter(file => tagsOf(fileTarget(file, activeFolderId), tagState).some(tag => tagFilter.includes(tag.id)))
-        : displayedFiles,
+        ? { kind: 'folder', folderId: file.id, name: folders.find(f => f.id === file.id)?.name ?? file.name }
+        : { kind: 'file', folderId: sourceFolder(file, folder), messageId: file.id, name: file.name, size: file.size, file };
+    // Сведения о помеченных файлах и папках сохраняются, чтобы показывать их по тегу из любой папки.
+    useEffect(() => {
+        rememberTagged([
+            ...displayedFiles.map(file => fileTarget(file, activeFolderId)),
+            ...folders.map(folder => ({ kind: 'folder' as const, folderId: folder.id, name: folder.name })),
+        ]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [displayedFiles, tagFilter, tagState, activeFolderId]);
+    }, [displayedFiles, folders, tagState.map]);
+    const folderItems = useMemo<TelegramFile[]>(() => folders.map(folder => ({
+        id: folder.id, name: folder.name, size: 0, sizeStr: '', type: 'folder', folder_id: null,
+    })), [folders]);
+    const shownFiles = useMemo(() => {
+        const seen = new Set<string>();
+        const unique = (list: TelegramFile[]) => list.filter(file => {
+            const key = file.type === 'folder' ? `f:${file.id}` : `${file.folder_id ?? 'home'}:${file.id}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+        const named = (file: TelegramFile) => file.type === 'folder'
+            ? { ...file, name: folders.find(f => f.id === file.id)?.name || file.name }
+            : file;
+        const known = (file: TelegramFile) => file.type !== 'folder' || folders.some(f => f.id === file.id);
+        const withFolder = (file: TelegramFile) => file.type === 'folder' ? file : { ...file, folder_id: sourceFolder(file, activeFolderId) };
+        const base = rootView ? folderItems : displayedFiles;
+        if (tagFilter.length) {
+            const local = base.filter(file => tagsOf(fileTarget(file, activeFolderId), tagState).some(tag => tagFilter.includes(tag.id))).map(withFolder);
+            return unique([...local, ...taggedItems(tagFilter, tagState).map(named).filter(known)]);
+        }
+        if (matchedTags.length) {
+            const ids = matchedTags.map(tag => tag.id);
+            return unique([...base.map(withFolder), ...taggedItems(ids, tagState).map(named).filter(known)]);
+        }
+        return base;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [displayedFiles, folderItems, rootView, tagFilter, matchedTags, tagState, activeFolderId, folders]);
     const smartViewLabels: Record<SmartView, string> = {
         recents: t('common.recents'),
         favorites: t('common.favorites'),
@@ -1011,18 +1066,23 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
         old: t('common.old_files'),
         duplicates: t('common.duplicates'),
     };
-    const tabLabel = (location: PaneLocation) => location.view
+    const tabLabel = (location: PaneLocation) => location.view === 'root'
+        ? tr('allFolders')
+        : location.view
         ? smartViewLabels[location.view as SmartView] ?? location.view
         : location.folderId === null
             ? t('common.saved_messages')
             : sanitizeDisplayName(folders.find(f => f.id === location.folderId)?.name || t('common.folders'));
     const openTabLocation = (location: PaneLocation) => {
         setLinksOwner(null);
+        setTagFilter([]);
+        setRootView(location.view === 'root');
         setActiveFolderId(location.folderId);
         setActiveSmartView(location.view && location.view in smartViewLabels ? location.view as SmartView : null);
     };
     const navA = useNavHistory(activeSmartView ? null : activeFolderId, id => { setLinksOwner(null); setActiveSmartView(null); setActiveFolderId(id); });
-    const goFolderA = (id: number | null) => { setLinksOwner(null); setActiveSmartView(null); setActiveFolderId(id); };
+    const goFolderA = (id: number | null) => { setLinksOwner(null); setRootView(false); setTagFilter([]); setActiveSmartView(null); setActiveFolderId(id); };
+    const goRootA = () => { setLinksOwner(null); setTagFilter([]); setActiveSmartView(null); setRootView(true); };
     useEffect(() => {
         const open = (event: Event) => {
             const id = (event as CustomEvent<{ folderId: number }>).detail?.folderId;
@@ -1034,7 +1094,9 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
         window.addEventListener('cg-open-in-pane', open);
         return () => window.removeEventListener('cg-open-in-pane', open);
     });
-    const selectedA = useMemo(() => displayedFiles.filter(file => selectedIds.includes(file.id)), [displayedFiles, selectedIds]);
+    const selectedA = useMemo(() => isCrossFolderView
+        ? displayedFiles.filter(file => `${file.folder_id ?? 'home'}:${file.id}` === crossFocus && selectedIds.includes(file.id))
+        : displayedFiles.filter(file => selectedIds.includes(file.id)), [displayedFiles, selectedIds, isCrossFolderView, crossFocus]);
     const selectedB = useMemo(() => pane.files.filter(file => pane.selectedIds.includes(file.id)), [pane.files, pane.selectedIds]);
     const activeSelection = paneB ? selectedB : selectedA;
     const activePaneFolder = paneB ? pane.folderId : activeFolderId;
@@ -1137,7 +1199,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     tool('secondPane', tr('secondPane'), <Columns2 className={ti} />, () => layout.set(p => ({ ...p, secondPane: p.secondPane === 'off' ? 'right' : 'off' })), { active: lay.secondPane !== 'off' });
     tool('infoPanel', tr('infoPanel'), <PanelRight className={ti} />, () => layout.set(p => ({ ...p, info: p.info === 'hidden' ? 'right' : 'hidden' })), { active: lay.info !== 'hidden' });
     tool('library', tr('library'), <Library className={ti} />, () => { setWorkspaceInitialTab('library'); setWorkspaceInitialQuery(''); setWorkspaceKeys([]); });
-    tool('transfers', tr('transfers'), <ArrowDownUp className={ti} />, () => setTransferCenterOpenRequest(value => value + 1));
+    tool('transfers', tr('transfers'), <ArrowDownUp className={ti} />, () => setTransfersOpen(value => !value));
     tool('settings', tr('settings'), <Settings className={ti} />, () => { setSettingsInitialTab('general'); setShowSettings(true); });
     tool('theme', tr('theme'), <SunMoon className={ti} />, toggleTheme);
     tool('shortcuts', tr('shortcuts'), <Keyboard className={ti} />, () => setShowShortcuts(true));
@@ -1278,9 +1340,17 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     folderName={paneB ? folderName(pane.folderId, folders) : currentViewName}
                     extra={<>{isSyncing && <span>{tr('refresh')}…</span>}{uploadQueue.some(item => item.status === 'uploading') && <span>↑ {uploadQueue.filter(item => item.status === 'uploading').length}</span>}{downloadQueue.some(item => item.status === 'downloading') && <span>↓ {downloadQueue.filter(item => item.status === 'downloading').length}</span>}</>} />
             )}
+            <CloudButton
+                uploading={uploadQueue.some(item => ['uploading', 'encrypting', 'verifying'].includes(item.status))}
+                downloading={downloadQueue.some(item => ['downloading', 'decrypting', 'verifying'].includes(item.status))}
+                active={uploadQueue.filter(item => !['success', 'error', 'cancelled'].includes(item.status)).length
+                    + downloadQueue.filter(item => !['success', 'error', 'cancelled'].includes(item.status)).length}
+                open={transfersOpen}
+                onClick={() => setTransfersOpen(value => !value)}
+            />
             <ToolZoneBar zone="title" tools={tools} />
             <TitleTabs
-                current={{ folderId: activeFolderId, view: activeSmartView }}
+                current={{ folderId: activeFolderId, view: rootView ? 'root' : activeSmartView }}
                 labelOf={tabLabel}
                 onOpen={openTabLocation}
             />
@@ -1295,7 +1365,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     folders={folders}
                     groups={groups}
                     activeFolderId={activeFolderId}
-                    setActiveFolderId={setActiveFolderId}
+                    setActiveFolderId={(id: number | null) => { setRootView(false); setTagFilter([]); setActiveFolderId(id); }}
                     onDelete={handleFolderDelete}
                     onRename={(id, name) => setRenameFolder({ id, name })}
                     onToggleVisibility={async (id, _name, isPublic) => {
@@ -1328,7 +1398,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     onDeleteGroup={handleDeleteGroup}
                     createFolderRequest={createFolderRequest}
                     activeSmartView={activeSmartView}
-                    onSmartViewChange={view => { setLinksOwner(null); setActiveSmartView(view); }}
+                    onSmartViewChange={view => { setLinksOwner(null); setRootView(false); setTagFilter([]); setActiveSmartView(view); }}
                     width={lay.sidebarWidth}
                     side={(lay.sidebar as PanelSide) === 'right' ? 'right' : 'left'}
                 />
@@ -1341,7 +1411,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     folders={folders}
                     groups={groups}
                     activeFolderId={activeFolderId}
-                    setActiveFolderId={setActiveFolderId}
+                    setActiveFolderId={(id: number | null) => { setRootView(false); setTagFilter([]); setActiveFolderId(id); }}
                     onDelete={handleFolderDelete}
                     onRename={(id, name) => setRenameFolder({ id, name })}
                     onToggleVisibility={async (id, _name, isPublic) => {
@@ -1374,7 +1444,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     onDeleteGroup={handleDeleteGroup}
                     createFolderRequest={createFolderRequest}
                     activeSmartView={activeSmartView}
-                    onSmartViewChange={view => { setLinksOwner(null); setActiveSmartView(view); }}
+                    onSmartViewChange={view => { setLinksOwner(null); setRootView(false); setTagFilter([]); setActiveSmartView(view); }}
                     width={lay.sidebarWidth}
                     side={(lay.sidebar as PanelSide) === 'right' ? 'right' : 'left'}
                 />
@@ -1399,7 +1469,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                 <section aria-label={currentViewName} className={`cg-panes${lay.secondPane === 'bottom' ? ' vertical' : ''}`}>
                     <div className={`cg-pane${secondPaneOn && activePane === 'a' ? ' active' : ''}`} style={{ flex: secondPaneOn ? `${lay.paneSplit} 1 0` : '1 1 0' }} onPointerDownCapture={() => setActivePane('a')}>
                         <TopBar
-                            breadcrumb={<Breadcrumb folders={folders} folderId={activeSmartView ? null : activeFolderId} label={activeSmartView ? currentViewName : undefined} onNavigate={goFolderA} />}
+                            breadcrumb={<Breadcrumb folders={folders} folderId={activeSmartView ? null : activeFolderId} label={rootView ? tr('allFolders') : activeSmartView ? currentViewName : undefined} onNavigate={goFolderA} onRoot={goRootA} />}
                             extra={<TagFilter value={tagFilter} onChange={setTagFilter} />}
                             linkTools={viewingLinks ? <div className="flex min-w-0 flex-1 items-center gap-2" ref={setLinkToolbar} /> : null}
                             tabs={savedMessages && <SavedMessagesTabs links={viewingLinks} onChange={links => {
@@ -1563,7 +1633,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     folders={folders}
                     groups={groups}
                     activeFolderId={activeFolderId}
-                    setActiveFolderId={setActiveFolderId}
+                    setActiveFolderId={(id: number | null) => { setRootView(false); setTagFilter([]); setActiveFolderId(id); }}
                     onDelete={handleFolderDelete}
                     onRename={(id, name) => setRenameFolder({ id, name })}
                     onToggleVisibility={async (id, _name, isPublic) => {
@@ -1596,7 +1666,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     onDeleteGroup={handleDeleteGroup}
                     createFolderRequest={createFolderRequest}
                     activeSmartView={activeSmartView}
-                    onSmartViewChange={view => { setLinksOwner(null); setActiveSmartView(view); }}
+                    onSmartViewChange={view => { setLinksOwner(null); setRootView(false); setTagFilter([]); setActiveSmartView(view); }}
                     width={lay.sidebarWidth}
                     side={(lay.sidebar as PanelSide) === 'right' ? 'right' : 'left'}
                 />
@@ -1617,6 +1687,8 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     <LazyFeatureBoundary nonModal>
                         <LazyTransferCenter
                             openRequest={transferCenterOpenRequest}
+                            open={transfersOpen}
+                            onClose={() => setTransfersOpen(false)}
                             strictOrder={settings.strictUploadOrder}
                             uploads={uploadQueue}
                             downloads={downloadQueue}

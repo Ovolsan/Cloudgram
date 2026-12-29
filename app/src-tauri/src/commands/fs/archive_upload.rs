@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Telegram's per-file limit and the split size: 2,000,000,000 bytes.
-pub const ARCHIVE_VOLUME_BYTES: u64 = 2_000_000_000;
+pub const ARCHIVE_VOLUME_BYTES: u64 = crate::crypto::policy::TELEGRAM_MAX_FILE_SIZE;
 const MIN_VOLUME_BYTES: u64 = 1024 * 1024;
 const MAX_VOLUMES: usize = 999;
 const MAX_ARCHIVE_FILES: usize = 100_000;

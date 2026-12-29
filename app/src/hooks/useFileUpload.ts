@@ -12,7 +12,6 @@ import { isAndroidPlatform, showFileDialogFallback, pickWithFallback } from '../
 import { useSettings } from '../context/SettingsContext';
 import type { Store } from '@tauri-apps/plugin-store';
 import { useTranslation } from 'react-i18next';
-import { useUploadChoice } from '../context/UploadChoiceContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { triggerHaptic } from '../services/feedback';
 import { isTransientNetworkError, restoreUploadQueue, serializeUploadQueue } from '../services/transferQueuePolicy';
@@ -20,6 +19,7 @@ import { announceSupporterValueMoment } from '../services/supporterVisibility';
 import { userFacingError } from '../services/userFacingError';
 import { invalidateFolderFileQueries } from '../services/fileListRefresh';
 import { effectiveVideoUploadMode } from '../services/videoUploadMode';
+import { rememberUploadSources } from '../cloudgram/uploadSources';
 import { uploadPrefs } from '../cloudgram/prefs';
 import { tr } from '../cloudgram/strings';
 
@@ -93,7 +93,6 @@ export function useFileUpload(
     const runningItemsRef = useRef(new Map<string, () => boolean>());
     const queryClient = useQueryClient();
     const { settings, hasStoredSettings } = useSettings();
-    const { chooseUploadProtection } = useUploadChoice();
     const protectionScopeRef = useRef<AbortController | null>(null);
     useLayoutEffect(() => {
         const controller = new AbortController();
@@ -590,17 +589,16 @@ export function useFileUpload(
 
     const chooseAndStageProtection = async (count: number): Promise<UploadProtectionIntent[] | null> => {
         requireCurrent();
-        const controller = protectionScopeRef.current;
-        if (!controller) return null;
-        const selection = await chooseUploadProtection(count, { signal: controller.signal, isCurrent });
-        if (!isCurrent() || !selection) return null;
-        return stageProtectionForFiles(count, selection.mode, false, selection.protectMetadata);
+        // Cloudgram: окно выбора шифрования не показывается, файлы уходят в режиме
+        // из настроек «Шифрование» (по умолчанию без шифрования).
+        return stageProtectionForFiles(count);
     };
 
     const queueArchived = async (paths: string[], destinationFolderId: number | null, actionOwnerId: string): Promise<number> => {
         const name = archiveNameFor(paths);
         // Защищённые файлы получают служебную оболочку, поэтому их тома чуть меньше предела Telegram.
-        const volumeBytes = settings.encryptionDefaultMode === 'standard' ? 2_000_000_000 : 1_990_000_000;
+        // Telegram's limit for a regular account is 4000 parts of 512 KiB.
+        const volumeBytes = settings.encryptionDefaultMode === 'standard' ? 4000 * 512 * 1024 : 2_080_000_000;
         const toastId = toast.loading(tr('archiving', { name, percent: 0 }));
         let stop: UnlistenFn | undefined;
         try {
@@ -647,6 +645,7 @@ export function useFileUpload(
                 });
             }
             requireCurrent();
+            rememberUploadSources(items.map(item => item.id), paths);
             await enqueueUploadItems(items);
         } catch (error) {
             await discard();
@@ -705,6 +704,7 @@ export function useFileUpload(
             videoFilenameCaption: settings.videoFilenameCaption,
         }));
         requireCurrent();
+        newItems.forEach((item, index) => rememberUploadSources([item.id], [paths[index]]));
         await enqueueUploadItems(newItems);
         toast.info(t('notifications.uploads_queued', { count: paths.length }));
         return paths.length;

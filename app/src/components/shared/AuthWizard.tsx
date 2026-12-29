@@ -678,7 +678,7 @@ export function AuthWizard({ onLogin }: { onLogin: () => void }) {
                                 <div className="rounded-control border border-app-border bg-app-surface-sunken/35 p-3">
                                     <p className="text-metadata leading-relaxed text-app-text-secondary">
                                         <button type="button" className="font-semibold text-app-accent underline" aria-label={t('settings.tab_privacy')}
-                                            onClick={() => void open('https://github.com/caamer20/Telegram-Drive/blob/main/PRIVACY.md').catch(() => toast.error(t('common.operation_failed')))}>
+                                            onClick={() => void open('https://github.com/Ovolsan/Cloudgram/blob/main/PRIVACY.md').catch(() => toast.error(t('common.operation_failed')))}>
                                             {t('auth_copy.privacy')}
                                         </button>{' '}{t('auth.privacy_note')}
                                     </p>

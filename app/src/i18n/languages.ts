@@ -1,4 +1,4 @@
-export type SupportedLanguage = 'en' | 'es' | 'ru' | 'uk-UA' | 'pl-PL' | 'fa-IR' | 'ur-PK' | 'ms-MY' | 'zh-CN' | 'zh-TW' | 'fr' | 'it' | 'ar' | 'pt-BR' | 'de' | 'hi' | 'bn-BD' | 'id' | 'fil-PH' | 'tr' | 'th-TH' | 'ja' | 'ko' | 'vi';
+export type SupportedLanguage = 'en' | 'es' | 'ru' | 'pl-PL' | 'fa-IR' | 'ur-PK' | 'ms-MY' | 'zh-CN' | 'zh-TW' | 'fr' | 'it' | 'ar' | 'pt-BR' | 'de' | 'hi' | 'bn-BD' | 'id' | 'fil-PH' | 'tr' | 'th-TH' | 'ja' | 'ko' | 'vi';
 
 export type LanguagePreference = 'system' | SupportedLanguage;
 
@@ -17,7 +17,6 @@ export const LANGUAGES: LanguageInfo[] = [
   { code: 'en', nativeLabel: 'English', englishLabel: 'English', dir: 'ltr', numberLocale: 'en-US', dateLocale: 'en-US', aliases: ['en'] },
   { code: 'es', nativeLabel: 'Español', englishLabel: 'Spanish', dir: 'ltr', numberLocale: 'es-ES', dateLocale: 'es-ES', aliases: ['es'] },
   { code: 'ru', nativeLabel: 'Русский', englishLabel: 'Russian', dir: 'ltr', numberLocale: 'ru-RU', dateLocale: 'ru-RU', aliases: ['ru'] },
-  { code: 'uk-UA', nativeLabel: 'Українська', englishLabel: 'Ukrainian', dir: 'ltr', numberLocale: 'uk-UA', dateLocale: 'uk-UA', aliases: ['uk', 'uk-UA'] },
   { code: 'pl-PL', nativeLabel: 'Polski', englishLabel: 'Polish', dir: 'ltr', numberLocale: 'pl-PL', dateLocale: 'pl-PL', aliases: ['pl', 'pl-PL'] },
   { code: 'fa-IR', nativeLabel: 'فارسی', englishLabel: 'Persian', dir: 'rtl', numberLocale: 'fa-IR', dateLocale: 'fa-IR', aliases: ['fa', 'fa-IR'] },
   { code: 'ur-PK', nativeLabel: 'اردو', englishLabel: 'Urdu', dir: 'rtl', numberLocale: 'ur-PK', dateLocale: 'ur-PK', aliases: ['ur', 'ur-PK'] },

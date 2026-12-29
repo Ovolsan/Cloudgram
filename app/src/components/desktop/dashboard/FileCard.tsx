@@ -166,7 +166,7 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
         <Skeleton className="h-full w-full" />
     ) : icon(grid ? 'file-cover-symbol max-h-full max-w-full' : 'h-4 w-4');
     const tagTarget = file.type === 'folder'
-        ? { kind: 'folder' as const, folderId: file.id }
+        ? { kind: 'folder' as const, folderId: file.id, name: file.name }
         : { kind: 'file' as const, folderId: sourceFolderId, messageId: file.id, name: file.name, size: file.size };
     const tags = <TagChips target={tagTarget} max={grid ? 2 : 3} />;
 
@@ -230,7 +230,7 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
         >
             {grid ? (
                 <>
-                    <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden border-b border-app-border bg-gradient-to-br from-app-accent-soft to-app-surface-sunken">
+                    <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden border-b border-app-border">
                         {art}
                         {pin}
                         {file.is_favorite && (

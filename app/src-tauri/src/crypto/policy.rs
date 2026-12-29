@@ -80,8 +80,9 @@ pub const ARGON2_PARALLELISM_FLOOR: u32 = 1;
 pub const ARGON2_PARALLELISM_CEILING: u32 = 8;
 pub const ARGON2_OUTPUT_LENGTH: usize = 32; // 256-bit output
 
-/// Telegram's single-file limit in bytes.
-pub const TELEGRAM_MAX_FILE_SIZE: u64 = 2_000_000_000;
+/// Telegram's single-file limit for a regular account: 4000 parts of
+/// 512 KiB (2000 MiB, shown as about 1.95 GB by Windows).
+pub const TELEGRAM_MAX_FILE_SIZE: u64 = 4000 * 512 * 1024;
 
 /// Maximum ciphertext size after encryption (must stay under Telegram limit).
 pub const MAX_CIPHERTEXT_SIZE: u64 = TELEGRAM_MAX_FILE_SIZE;

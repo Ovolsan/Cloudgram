@@ -7,6 +7,7 @@ import { windowPrefs } from './prefs';
 import { hasDesktopWindow } from './platform';
 import { tr } from './strings';
 import { TITLE_TABS_ID } from './Tabs';
+import { BRAND_SLOT_ID } from './CloudButton';
 
 export const TITLE_TOOLS_ID = 'cg-title-tools';
 
@@ -34,15 +35,15 @@ export function Titlebar() {
     };
     return (
         <div className="cg-titlebar" onMouseDown={onMouseDown}>
-            <span className="cg-brand">{tr('brand')}</span>
+            <div id={BRAND_SLOT_ID} className="cg-brand-slot" />
             <div id={TITLE_TOOLS_ID} className="cg-title-tools" />
             <div id={TITLE_TABS_ID} className="cg-title-tabs" />
             <div className="cg-win-controls">
-                <button type="button" tabIndex={-1} className="cg-win-btn" title={tr('minimize')} onClick={() => void win.minimize()}><Minus size={16} strokeWidth={1.5} /></button>
+                <button type="button" tabIndex={-1} className="cg-win-btn" title={tr('minimize')} onClick={() => void win.minimize()}><Minus size={12} strokeWidth={1.5} /></button>
                 <button type="button" tabIndex={-1} className="cg-win-btn" title={maximized ? tr('restore') : tr('maximize')} onClick={() => void win.toggleMaximize()}>
-                    {maximized ? <Copy size={13} strokeWidth={1.5} /> : <Square size={13} strokeWidth={1.5} />}
+                    {maximized ? <Copy size={10} strokeWidth={1.5} /> : <Square size={10} strokeWidth={1.5} />}
                 </button>
-                <button type="button" tabIndex={-1} className="cg-win-btn close" title={tr('close')} onClick={() => void win.close()}><X size={16} strokeWidth={1.5} /></button>
+                <button type="button" tabIndex={-1} className="cg-win-btn close" title={tr('close')} onClick={() => void win.close()}><X size={12} strokeWidth={1.5} /></button>
             </div>
         </div>
     );

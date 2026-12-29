@@ -22,7 +22,7 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 
-pub const TELEGRAM_MAX_FILE_BYTES: u64 = 2_000_000_000;
+pub const TELEGRAM_MAX_FILE_BYTES: u64 = crate::crypto::policy::TELEGRAM_MAX_FILE_SIZE;
 
 fn validate_upload_size(file_size: u64) -> Result<(), String> {
     if file_size > TELEGRAM_MAX_FILE_BYTES {

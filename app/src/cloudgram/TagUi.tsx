@@ -1,5 +1,5 @@
 // Окно выбора тегов, метки тегов в строках и фильтр по тегам.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Plus, Tag, X } from 'lucide-react';
 import { createTag, setTag, TAG_COLORS, tagsOf, useTags, type TagTarget } from './tags';
@@ -48,7 +48,7 @@ export function TagDialog({ targets, title, onClose }: { targets: TagTarget[]; t
                     })}
                 </div>
                 <div className="cg-tag-new">
-                    <input autoFocus value={name} maxLength={40} placeholder={tr('tagName')} onChange={event => setName(event.target.value)}
+                    <input autoFocus={window.matchMedia?.('(pointer: fine)').matches ?? true} value={name} maxLength={40} placeholder={tr('tagName')} onChange={event => setName(event.target.value)}
                         onKeyDown={event => { if (event.key === 'Enter') add(); }} />
                     <div className="cg-swatches">
                         {TAG_COLORS.map(c => <button key={c} type="button" aria-label={c} className={`cg-swatch${c === color ? ' on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} />)}
@@ -66,15 +66,24 @@ export function TagDialog({ targets, title, onClose }: { targets: TagTarget[]; t
 export function TagFilter({ value, onChange }: { value: string[]; onChange: (ids: string[]) => void }) {
     const state = useTags();
     const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLDivElement>(null);
+    // Закрывается нажатием вне списка. Уход указателя закрывает его только для мыши:
+    // палец «уходит» сразу после касания, и список закрывался раньше, чем срабатывал выбор.
+    useEffect(() => {
+        if (!open) return;
+        const close = (event: PointerEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
+        window.addEventListener('pointerdown', close, true);
+        return () => window.removeEventListener('pointerdown', close, true);
+    }, [open]);
     if (!state.defs.length) return null;
     const active = value.filter(id => state.defs.some(def => def.id === id));
     return (
-        <div className="cg-tag-filter">
+        <div className="cg-tag-filter" ref={ref}>
             <button type="button" className={`cg-tbtn${active.length ? ' active' : ''}`} title={tr('filterByTag')} onClick={() => setOpen(o => !o)}>
                 <Tag size={15} />{active.length ? <span className="cg-badge">{active.length}</span> : null}
             </button>
             {open && (
-                <div className="cg-dropdown" onPointerLeave={() => setOpen(false)}>
+                <div className="cg-dropdown" onPointerLeave={event => { if (event.pointerType === 'mouse') setOpen(false); }}>
                     <button type="button" className="cg-menu-row" onClick={() => { onChange([]); setOpen(false); }}>{tr('allTags')}</button>
                     {state.defs.map(def => {
                         const on = active.includes(def.id);

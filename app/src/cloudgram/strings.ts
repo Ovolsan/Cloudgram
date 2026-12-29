@@ -45,6 +45,8 @@ const ru = {
     layoutStart: 'Включить режим настройки', layoutStop: 'Готово', layoutReset: 'Вернуть расположение по умолчанию',
     panels: 'Окна интерфейса', panelSidebar: 'Панель каналов', panelInfo: 'Панель сведений', panelSecond: 'Вторая файловая панель', panelStatus: 'Строка состояния',
     sideLeft: 'Слева', sideRight: 'Справа', sideHidden: 'Скрыта', sideBottom: 'Снизу', sideTop: 'Сверху', sideOff: 'Выключена',
+    allFolders: 'Все папки',
+    transferSource: 'Откуда загружается', transferSaveTo: 'Куда сохраняется', transferSize: 'Размер', transfersIdle: 'Передачи', transfersUp: 'Идёт загрузка в облако', transfersDown: 'Идёт скачивание на устройство',
     logTitle: 'Журнал', logHint: 'Ошибки и обрывы загрузок записываются в файл cloudgram.log. Если загрузка прервалась, пришлите этот файл.', logOpen: 'Открыть папку журнала',
     newTab: 'Новая вкладка (Ctrl+T)', closeTab: 'Закрыть вкладку (Ctrl+W)', tabs: 'Вкладки',
     zoneTitle: 'Строка заголовка', zoneTop: 'Верхняя панель', zoneLeft: 'Левая панель кнопок', zoneRight: 'Правая панель кнопок', zoneBottom: 'Нижняя панель', zoneHidden: 'Скрытые кнопки',
@@ -53,7 +55,7 @@ const ru = {
     wDblMax: 'Двойной щелчок по строке заголовка разворачивает окно', wOnTop: 'Поверх других окон', wRemember: 'Запоминать размер и положение окна',
     template: 'Шаблон названий каналов', templateHint: 'Без * и ? — каналы, в названии которых есть этот текст (по умолчанию [TD]). С * — маска на всё название: «Cloud · *» найдёт «Cloud · Фото», имя папки — часть под первой *. ? — один любой символ.',
     templateSave: 'Сохранить и обновить каналы', templateSaved: 'Шаблон сохранён, каналы обновляются',
-    archiveOnUpload: 'Сразу упаковывать выбранные и перенесённые файлы в архив', archiveHint: 'Архив больше 2000 МБ делится на тома по 2000 МБ (.zip.001, .zip.002 …), их открывают 7-Zip и WinRAR.',
+    archiveOnUpload: 'Сразу упаковывать выбранные и перенесённые файлы в архив', archiveHint: 'Архив больше предела Telegram (2000 МиБ, в Windows это около 1,95 ГБ) делится на тома такого размера (.zip.001, .zip.002 …), их открывают 7-Zip и WinRAR.',
     tagsManage: 'Теги', tagRename: 'Переименовать', tagColor: 'Цвет',
 };
 type Key = keyof typeof ru;
@@ -100,6 +102,8 @@ const en: Record<Key, string> = {
     layoutStart: 'Turn on layout mode', layoutStop: 'Done', layoutReset: 'Restore default layout',
     panels: 'Interface windows', panelSidebar: 'Channels panel', panelInfo: 'Info panel', panelSecond: 'Second file pane', panelStatus: 'Status bar',
     sideLeft: 'Left', sideRight: 'Right', sideHidden: 'Hidden', sideBottom: 'Bottom', sideTop: 'Top', sideOff: 'Off',
+    allFolders: 'All folders',
+    transferSource: 'Uploaded from', transferSaveTo: 'Saved to', transferSize: 'Size', transfersIdle: 'Transfers', transfersUp: 'Uploading to the cloud', transfersDown: 'Downloading to this device',
     logTitle: 'Log', logHint: 'Errors and interrupted transfers are written to cloudgram.log. If an upload stops, send this file.', logOpen: 'Open log folder',
     newTab: 'New tab (Ctrl+T)', closeTab: 'Close tab (Ctrl+W)', tabs: 'Tabs',
     zoneTitle: 'Title bar', zoneTop: 'Top bar', zoneLeft: 'Left button bar', zoneRight: 'Right button bar', zoneBottom: 'Bottom bar', zoneHidden: 'Hidden buttons',
@@ -108,7 +112,7 @@ const en: Record<Key, string> = {
     wDblMax: 'Double-click the title bar to maximize', wOnTop: 'Always on top', wRemember: 'Remember window size and position',
     template: 'Channel name template', templateHint: 'Without * or ?: channels whose title contains this text (default [TD]). With *: a mask over the whole title, “Cloud · *” finds “Cloud · Photos”; the folder name is the part under the first *. ? is any single character.',
     templateSave: 'Save and refresh channels', templateSaved: 'Template saved, refreshing channels',
-    archiveOnUpload: 'Pack selected and dropped files into an archive right away', archiveHint: 'Archives larger than 2000 MB are split into 2000 MB volumes (.zip.001, .zip.002 …) that 7-Zip and WinRAR open.',
+    archiveOnUpload: 'Pack selected and dropped files into an archive right away', archiveHint: 'Archives larger than the Telegram limit (2000 MiB, about 1.95 GB in Windows) are split into volumes of that size (.zip.001, .zip.002 …) that 7-Zip and WinRAR open.',
     tagsManage: 'Tags', tagRename: 'Rename', tagColor: 'Color',
 };
 

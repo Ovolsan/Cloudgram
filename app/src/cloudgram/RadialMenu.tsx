@@ -1,5 +1,5 @@
 // Круговое меню: пункты располагаются вокруг курсора, как в играх Sims.
-// Больше 8 пунктов — второе кольцо. Стрелки перебирают пункты, Enter выбирает, Esc закрывает.
+// Стрелки перебирают пункты, Enter выбирает, Esc закрывает.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -21,9 +21,12 @@ interface RadialMenuProps {
     onClose: () => void;
 }
 
-/** Радиус кольца растёт с числом пунктов, чтобы подписи не налезали друг на друга. */
-function ringRadius(count: number): number {
-    return Math.min(230, Math.max(104, count * 15));
+/** Пункты стоят на узком вертикальном овале прямо у курсора: подписи справа
+ *  растут вправо, слева — влево, поэтому по горизонтали хватает малого отступа,
+ *  а по вертикали овал растёт с числом пунктов, чтобы подписи не налезали. */
+const RADIUS_X = 30;
+function radiusY(count: number): number {
+    return Math.max(84, count * 12);
 }
 
 export function RadialMenu({ x, y, title, items, onClose }: RadialMenuProps) {
@@ -31,18 +34,19 @@ export function RadialMenu({ x, y, title, items, onClose }: RadialMenuProps) {
     const [active, setActive] = useState(-1);
     const [center, setCenter] = useState({ x, y });
 
-    const radius = ringRadius(items.length);
+    const ry = radiusY(items.length);
+    const radius = ry;
     const placed = useMemo(() => items.map((item, index) => {
-        const angle = -Math.PI / 2 + (index / items.length) * Math.PI * 2;
+        // Сдвиг на четверть шага: ни один пункт не стоит ровно сверху или снизу.
+        const angle = -Math.PI / 2 + ((index + 0.25) / items.length) * Math.PI * 2;
         const cos = Math.cos(angle);
-        // Пункты справа растут вправо от точки на кольце, слева — влево, сверху и снизу — по центру.
-        const anchor = cos > 0.1 ? 'start' : cos < -0.1 ? 'end' : 'middle';
-        return { item, dx: cos * radius, dy: Math.sin(angle) * radius, anchor };
-    }), [items, radius]);
+        const anchor = cos >= 0 ? 'start' : 'end';
+        return { item, dx: cos * RADIUS_X, dy: Math.sin(angle) * ry, anchor };
+    }), [items, ry]);
 
     // Меню целиком на экране: центр сдвигается от краёв.
     useLayoutEffect(() => {
-        const margin = radius + 180;
+        const margin = RADIUS_X + 220;
         setCenter({
             x: Math.min(Math.max(x, margin), Math.max(margin, window.innerWidth - margin)),
             y: Math.min(Math.max(y, radius + 30), Math.max(radius + 30, window.innerHeight - radius - 30)),
@@ -84,9 +88,9 @@ export function RadialMenu({ x, y, title, items, onClose }: RadialMenuProps) {
     return createPortal(
         <div ref={ref} className="cg-radial" style={{ left: center.x, top: center.y }} role="menu" aria-label={title}
             onContextMenu={event => event.preventDefault()}>
-            <div className="cg-radial-ring" style={{ width: radius * 2 + 60, height: radius * 2 + 60 }} />
+            <div className="cg-radial-ring" style={{ width: (RADIUS_X + 170) * 2, height: radius * 2 + 50 }} />
             {hovered && <div className="cg-radial-ray" style={{ width: Math.hypot(hovered.dx, hovered.dy), transform: `rotate(${Math.atan2(hovered.dy, hovered.dx)}rad)` }} />}
-            <div className="cg-radial-center" title={title}>{title}</div>
+            <div className="cg-radial-center" title={title} />
             {placed.map(({ item, dx, dy, anchor }, index) => (
                 <button key={item.id} type="button" role="menuitem" disabled={item.disabled} title={item.title ?? item.label}
                     className={`cg-radial-item${item.danger ? ' danger' : ''}${index === active ? ' active' : ''}`}
