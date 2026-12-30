@@ -97,7 +97,14 @@ fn is_precompressed(name: &str) -> bool {
 /// A filesystem-safe base name (without `.zip`).
 pub fn sanitize_archive_name(raw: &str) -> String {
     let mut name = raw.trim();
-    if name.len() > 4 && name[name.len() - 4..].eq_ignore_ascii_case(".zip") {
+    // Byte slicing would panic inside a multi-byte letter ("…Альф v3" ends with
+    // a two-byte letter four bytes from the end), which left the command
+    // without an answer and the packing stuck at 0%.
+    if name.len() > 4
+        && name
+            .get(name.len() - 4..)
+            .is_some_and(|tail| tail.eq_ignore_ascii_case(".zip"))
+    {
         name = &name[..name.len() - 4];
     }
     let cleaned: String = name
@@ -605,6 +612,31 @@ pub async fn cmd_archive_for_upload(
     volume_bytes: Option<u64>,
     app: tauri::AppHandle,
 ) -> Result<Vec<String>, String> {
+    use futures::FutureExt;
+    // A panic would leave the interface waiting forever; report it instead.
+    match std::panic::AssertUnwindSafe(archive_for_upload(paths, archive_name, volume_bytes, app))
+        .catch_unwind()
+        .await
+    {
+        Ok(result) => result,
+        Err(panic) => {
+            let detail = panic
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| panic.downcast_ref::<&str>().map(|text| text.to_string()))
+                .unwrap_or_else(|| "unknown panic".into());
+            log::error!("[ARCHIVE] Packing stopped by an internal error: {detail}");
+            Err(tagged(ARCHIVE_FAILED, format!("Internal error: {detail}")))
+        }
+    }
+}
+
+async fn archive_for_upload(
+    paths: Vec<String>,
+    archive_name: String,
+    volume_bytes: Option<u64>,
+    app: tauri::AppHandle,
+) -> Result<Vec<String>, String> {
     use tauri::Emitter;
     log::warn!("[ARCHIVE] Request for {} path(s)", paths.len());
     if paths.is_empty() {
@@ -765,6 +797,17 @@ pub async fn cmd_archive_for_upload(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cyrillic_names_do_not_panic() {
+        assert_eq!(
+            sanitize_archive_name("Смена одежды для Альф v3"),
+            "Смена одежды для Альф v3"
+        );
+        assert_eq!(sanitize_archive_name("Альф v3.zip"), "Альф v3");
+        assert_eq!(sanitize_archive_name("Фото"), "Фото");
+        assert_eq!(sanitize_archive_name("ab"), "ab");
+    }
 
     fn scratch() -> PathBuf {
         let directory =
