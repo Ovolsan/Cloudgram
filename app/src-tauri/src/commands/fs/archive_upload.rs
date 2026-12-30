@@ -606,6 +606,7 @@ pub async fn cmd_archive_for_upload(
     app: tauri::AppHandle,
 ) -> Result<Vec<String>, String> {
     use tauri::Emitter;
+    log::warn!("[ARCHIVE] Request for {} path(s)", paths.len());
     if paths.is_empty() {
         return Err(tagged(ARCHIVE_INVALID_SOURCE, "Nothing was selected"));
     }
@@ -628,13 +629,19 @@ pub async fn cmd_archive_for_upload(
     let directory = artifact_directory.clone();
     let task_base = base.clone();
     let progress_app = app.clone();
+    log::warn!("[ARCHIVE] Staging folder ready, starting the worker");
     let outcome = tokio::task::spawn_blocking(move || {
         let mut temporaries = Vec::new();
         let result = (|| {
             let mut sources = Vec::new();
+            log::warn!("[ARCHIVE] Worker started");
             for path in paths {
                 let (local, temporary) = stage_source(path)?;
                 temporaries.extend(temporary);
+                let kind = std::fs::metadata(&local)
+                    .map(|metadata| if metadata.is_dir() { "folder" } else { "file" })
+                    .unwrap_or("unreadable");
+                log::warn!("[ARCHIVE] Source is a {kind}");
                 sources.push(local);
             }
             let listed = Instant::now();
@@ -974,4 +981,11 @@ mod tests {
         );
         assert!(zip_time(Some(SystemTime::UNIX_EPOCH)).is_none());
     }
+}
+
+/// A line from the interface for the log file, so a stuck step can be found.
+#[tauri::command]
+pub fn cmd_ui_log(message: String) {
+    let line: String = message.chars().take(500).collect();
+    log::warn!("{line}");
 }

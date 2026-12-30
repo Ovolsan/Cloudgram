@@ -12,6 +12,8 @@ import { Badge, Button, IconButton, Progress } from '../../ui';
 import { stopControlShortcuts } from './useTopBarController';
 import { tr } from '../../../cloudgram/strings';
 import { uploadSources } from '../../../cloudgram/uploadSources';
+import { invoke } from '@tauri-apps/api/core';
+import { packing, usePacking, type PackingJob } from '../../../cloudgram/packing';
 
 interface TransferCenterProps {
   openRequest?: number;
@@ -209,6 +211,41 @@ function TransferRow({
   );
 }
 
+function PackingRow({ job }: { job: PackingJob }) {
+  const percent = job.total > 0 ? Math.min(100, Math.floor((job.processed * 100) / job.total)) : 0;
+  const stateText = job.state === 'packing' ? `${percent}%`
+    : job.state === 'done' ? tr('packingDone', { count: job.volumes ?? 1 })
+    : job.state === 'cancelled' ? tr('packingCancelled') : tr('archiveFailed');
+  return (
+    <article className="space-y-2 border-t border-app-border-subtle px-4 py-3 first:border-t-0">
+      <div className="flex min-w-0 items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-ui font-medium text-app-text" title={job.name}>{job.name}.zip</p>
+          <p className={`mt-1 truncate text-metadata ${job.state === 'failed' ? 'text-app-danger' : 'text-app-text-secondary'}`} title={job.error ?? job.current}>
+            {stateText}{job.state === 'packing' && job.current ? ` · ${job.current}` : ''}{job.state === 'packing' && job.total > 0 ? ` · ${formatBytes(job.processed)} / ${formatBytes(job.total)}` : ''}
+          </p>
+          {job.error && <p className="mt-1 break-words text-metadata text-app-danger">{job.error}</p>}
+        </div>
+        {job.state === 'packing' && <Button size="sm" variant="secondary" onClick={() => void invoke('cmd_cancel_archive', { archiveName: job.name }).catch(() => undefined)}>{tr('archiveCancel')}</Button>}
+      </div>
+      {job.state === 'packing' && <Progress value={percent} label={job.name} className="h-1.5" />}
+    </article>
+  );
+}
+
+function PackingSection({ jobs }: { jobs: PackingJob[] }) {
+  if (!jobs.length) return null;
+  return (
+    <section aria-label={tr('packingTitle')}>
+      <header className="flex items-center justify-between gap-2 border-t border-app-border-subtle bg-app-surface-sunken/25 px-4 py-2.5 first:border-t-0">
+        <div className="flex items-center gap-2"><h3 className="text-xs font-semibold text-app-text">{tr('packingTitle')}</h3><Badge>{jobs.length}</Badge></div>
+        <button type="button" disabled={!jobs.some(job => job.state !== 'packing')} onClick={() => packing.clearFinished()} className="quiet-control min-h-8 px-2 text-badge text-app-accent disabled:opacity-45">{tr('packingClear')}</button>
+      </header>
+      {jobs.map(job => <PackingRow key={job.id} job={job} />)}
+    </section>
+  );
+}
+
 function TransferQueueSection({
   direction,
   items,
@@ -288,6 +325,7 @@ export function TransferCenter({
 }: TransferCenterProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(true);
+  const packingJobs = usePacking();
   const [sortOrder, setSortOrderState] = useState<TransferSortOrder>(() => localStorage.getItem('cg-transfer-sort') === 'oldest' ? 'oldest' : 'newest');
   const setSortOrder = (order: TransferSortOrder) => {
     setSortOrderState(order);
@@ -373,9 +411,10 @@ export function TransferCenter({
 
       {expanded && (
         <div id="desktop-transfer-details" data-ui-motion className="ui-enter min-h-0 flex-1 overflow-y-auto">
+          <PackingSection jobs={packingJobs} />
           {uploads.length > 0 && <TransferQueueSection direction="upload" items={sortedUploads} paused={pausedUploads} folders={folders} onPause={onPauseUploads} onResume={onResumeUploads} onCancelAll={onCancelUploads} onClear={onClearUploads} onCancel={onCancelUpload} onRetry={onRetryUpload} onRetryFailed={onRetryFailedUploads} retryBusy={retryingFailedUploads} />}
           {downloads.length > 0 && <TransferQueueSection direction="download" items={sortedDownloads} paused={pausedDownloads} folders={folders} onPause={onPauseDownloads} onResume={onResumeDownloads} onCancelAll={onCancelDownloads} onClear={onClearDownloads} onCancel={onCancelDownload} onRetry={onRetryDownload} />}
-          {uploads.length === 0 && downloads.length === 0 && <p className="px-4 py-5 text-center text-sm text-app-text-secondary">{t('activity.empty')}</p>}
+          {uploads.length === 0 && downloads.length === 0 && packingJobs.length === 0 && <p className="px-4 py-5 text-center text-sm text-app-text-secondary">{t('activity.empty')}</p>}
           {allComplete && items.length > 0 && (
             <div className="flex items-center gap-3 border-t border-app-border-subtle px-4 py-3 text-sm" role="status">
               <CheckCircle2 className="h-5 w-5 shrink-0 text-app-success" aria-hidden="true" />

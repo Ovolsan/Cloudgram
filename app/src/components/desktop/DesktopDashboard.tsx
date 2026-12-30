@@ -45,6 +45,7 @@ import { copyMessageLinks } from '../../cloudgram/links';
 import { tr } from '../../cloudgram/strings';
 import { TitleTabs, type PaneLocation } from '../../cloudgram/Tabs';
 import { CloudButton } from '../../cloudgram/CloudButton';
+import { usePacking } from '../../cloudgram/packing';
 import { useTheme } from '../../context/ThemeContext';
 import { userFacingError } from '../../services/userFacingError';
 
@@ -173,6 +174,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     const [focusSupporter, setFocusSupporter] = useState(false);
     const [transferCenterOpenRequest, setTransferCenterOpenRequest] = useState(0);
     const [transfersOpen, setTransfersOpen] = useState(false);
+    const packingJobs = usePacking();
     const [crossFocus, setCrossFocus] = useState<string | null>(null);
     useEffect(() => { if (transferCenterOpenRequest > 0) setTransfersOpen(true); }, [transferCenterOpenRequest]);
     useEffect(() => {
@@ -1341,9 +1343,9 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     extra={<>{isSyncing && <span>{tr('refresh')}…</span>}{uploadQueue.some(item => item.status === 'uploading') && <span>↑ {uploadQueue.filter(item => item.status === 'uploading').length}</span>}{downloadQueue.some(item => item.status === 'downloading') && <span>↓ {downloadQueue.filter(item => item.status === 'downloading').length}</span>}</>} />
             )}
             <CloudButton
-                uploading={uploadQueue.some(item => ['uploading', 'encrypting', 'verifying'].includes(item.status))}
+                uploading={packingJobs.some(job => job.state === 'packing') || uploadQueue.some(item => ['uploading', 'encrypting', 'verifying'].includes(item.status))}
                 downloading={downloadQueue.some(item => ['downloading', 'decrypting', 'verifying'].includes(item.status))}
-                active={uploadQueue.filter(item => !['success', 'error', 'cancelled'].includes(item.status)).length
+                active={packingJobs.filter(job => job.state === 'packing').length + uploadQueue.filter(item => !['success', 'error', 'cancelled'].includes(item.status)).length
                     + downloadQueue.filter(item => !['success', 'error', 'cancelled'].includes(item.status)).length}
                 open={transfersOpen}
                 onClick={() => setTransfersOpen(value => !value)}

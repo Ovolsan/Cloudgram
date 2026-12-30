@@ -8,7 +8,7 @@ import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { DropUploadResult, DroppedPathValidation, QueueItem, UploadProtectionIntent } from '../types';
-import { formatBytes, isAndroidPlatform, showFileDialogFallback, pickWithFallback } from '../utils';
+import { isAndroidPlatform, showFileDialogFallback, pickWithFallback } from '../utils';
 import { useSettings } from '../context/SettingsContext';
 import type { Store } from '@tauri-apps/plugin-store';
 import { useTranslation } from 'react-i18next';
@@ -20,6 +20,7 @@ import { userFacingError } from '../services/userFacingError';
 import { invalidateFolderFileQueries } from '../services/fileListRefresh';
 import { effectiveVideoUploadMode } from '../services/videoUploadMode';
 import { rememberUploadSources } from '../cloudgram/uploadSources';
+import { packing } from '../cloudgram/packing';
 import { uploadPrefs } from '../cloudgram/prefs';
 import { tr } from '../cloudgram/strings';
 
@@ -599,36 +600,45 @@ export function useFileUpload(
         // Защищённые файлы получают служебную оболочку, поэтому их тома чуть меньше предела Telegram.
         // Telegram's limit for a regular account is 4000 parts of 512 KiB.
         const volumeBytes = settings.encryptionDefaultMode === 'standard' ? 4000 * 512 * 1024 : 2_080_000_000;
-        const cancelAction = { label: tr('archiveCancel'), onClick: () => void invoke('cmd_cancel_archive', { archiveName: name }).catch(() => undefined) };
-        const toastId = toast.loading(tr('archiving', { name, percent: 0 }), { action: cancelAction, duration: Infinity });
+        const jobId = crypto.randomUUID();
+        const uiLog = (message: string) => void invoke('cmd_ui_log', { message: `[ARCHIVE-UI] ${message}` }).catch(() => undefined);
+        packing.add({ id: jobId, name, processed: 0, total: 0, current: '', state: 'packing', startedAt: Date.now() });
+        uiLog(`start: ${paths.length} path(s), volume ${volumeBytes}`);
         let stop: UnlistenFn | undefined;
+        let heard = false;
         try {
             stop = await listen<{ archiveName: string; processedBytes: number; totalBytes: number; currentFile?: string }>('archive-progress', ({ payload }) => {
                 if (payload.archiveName !== name) return;
-                const percent = Math.min(100, Math.floor((payload.processedBytes * 100) / Math.max(1, payload.totalBytes)));
-                const file = payload.currentFile ? payload.currentFile.split('/').pop() : '';
-                toast.loading(tr('archiving', { name, percent }), {
-                    id: toastId,
-                    action: cancelAction,
-                    duration: Infinity,
-                    description: file ? `${file} · ${formatBytes(payload.processedBytes)} / ${formatBytes(payload.totalBytes)}` : undefined,
+                if (!heard) { heard = true; uiLog(`first progress: total ${payload.totalBytes}`); }
+                packing.update(jobId, {
+                    processed: payload.processedBytes,
+                    total: payload.totalBytes,
+                    current: payload.currentFile ? payload.currentFile.split('/').pop() ?? '' : '',
                 });
             });
-        } catch { /* без хода упаковки */ }
+        } catch (error) { uiLog(`listen failed: ${String(error)}`); }
+        const watchdog = window.setTimeout(() => { if (!heard) uiLog('no progress 20 s after the request'); }, 20_000);
         let volumes: string[];
         try {
+            uiLog('invoke cmd_archive_for_upload');
             volumes = await invoke<string[]>('cmd_archive_for_upload', { paths, archiveName: name, volumeBytes });
+            uiLog(`done: ${volumes.length} volume(s)`);
         } catch (error) {
+            window.clearTimeout(watchdog);
             stop?.();
+            uiLog(`failed: ${String(error)}`);
             if (String(error).includes('ARCHIVE_CANCELLED')) {
-                toast.info(tr('archiveCancelled', { name }), { id: toastId, action: undefined, description: undefined, duration: 4000 });
+                packing.update(jobId, { state: 'cancelled' });
             } else {
-                toast.error(`${tr('archiveFailed')}: ${userFacingError(error, t)}`, { id: toastId, action: undefined, description: undefined, duration: 8000 });
+                const message = userFacingError(error, t);
+                packing.update(jobId, { state: 'failed', error: message });
+                toast.error(`${tr('archiveFailed')}: ${message}`);
             }
             return 0;
         }
+        window.clearTimeout(watchdog);
         stop?.();
-        toast.success(tr('archiveDone', { count: volumes.length }), { id: toastId, action: undefined, description: undefined, duration: 4000 });
+        packing.update(jobId, { state: 'done', volumes: volumes.length, processed: packing.get().find(job => job.id === jobId)?.total ?? 0 });
         const discard = () => Promise.all(volumes.map(path => invoke('cmd_delete_temp_zip', { path }).catch(() => undefined)));
         if (!isCurrent()) { await discard(); return 0; }
         const protection = await chooseAndStageProtection(volumes.length);
