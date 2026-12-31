@@ -171,6 +171,7 @@ export async function desktopFixture(page: Page, options: {
             return { temp_path: '/fixtures/archive/' + crypto.randomUUID() + '/' + filename, filename, size: 3 };
           }
           if (command === 'cmd_transfer_list') return state.transfers;
+          if (command === 'cmd_path_info') return args.paths.map((path: string) => ({ path, isDir: !/\.\w+$/.test(path), size: path.includes('huge') ? 3_000_000_000 : 1024 }));
           if (command === 'cmd_validate_dropped_paths') return { accepted: args.paths, rejected: [] };
           if (command === 'cmd_transfer_enqueue_many') {
             const now = Date.now();

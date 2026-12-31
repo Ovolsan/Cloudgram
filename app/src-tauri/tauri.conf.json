@@ -12,7 +12,7 @@
     }
   },
   "productName": "Cloudgram",
-  "version": "2026.12.30",
+  "version": "2026.12.31",
   "identifier": "com.ovolsan.cloudgram",
   "build": {
     "beforeDevCommand": "npm run dev",

@@ -10,12 +10,14 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import {
     closestCenter,
+    type CollisionDetection,
     DndContext,
     DragEndEvent,
     DragOverlay,
     DragStartEvent,
     KeyboardSensor,
     PointerSensor,
+    pointerWithin,
     useSensor,
     useSensors,
 } from '@dnd-kit/core';
@@ -160,6 +162,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     }, []);
     const secondPaneOn = lay.secondPane !== 'off' && !narrow;
     const [activePane, setActivePane] = useState<'a' | 'b'>('a');
+    const [paneRoot, setPaneRoot] = useState(false);
     const viewMode = settings.viewMode;
     const setViewMode = (mode: 'grid' | 'list') => updateSetting('viewMode', mode);
 
@@ -892,10 +895,17 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
         const ids = fileIds.filter((id): id is number => typeof id === 'number');
         // Файлы второй панели перетаскиваются из её списка.
         const fromSecond = String(event.active.data.current.pane ?? '').startsWith('pane-second');
-        const files = (fromSecond ? pane.files : displayedFiles).filter(file => ids.includes(file.id))
+        const files = (fromSecond ? paneFiles : displayedFiles).filter(file => ids.includes(file.id))
             .map(file => ({ ...file, folder_id: sourceFolder(file, fromSecond ? pane.folderId : activeFolderId) }));
         if (files.length !== ids.length) return;
         setInternalDrag({ ownerId: accountId, fileIds: ids, files, isCurrent, label: String(event.active.data.current.label || '') });
+    };
+
+    // Цель — то, что под курсором: папка, панель или пункт боковой панели.
+    // Ближайший центр выбирал соседние папки вместо панели, куда бросили файл.
+    const pointerFirst: CollisionDetection = (args) => {
+        // Без курсора (перенос клавиатурой) — ближайшая цель.
+        return args.pointerCoordinates ? pointerWithin(args) : closestCenter(args);
     };
 
     const handleInternalDragEnd = async (event: DragEndEvent) => {
@@ -1018,6 +1028,12 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     const { toggleTheme } = useTheme();
     const infoOn = lay.info !== 'hidden' && !narrow;
     const pane = useSecondPane(accountId, secondPaneOn, queueBulkDownload);
+    const goFolderB = (id: number | null) => { setPaneRoot(false); pane.setFolderId(id); };
+    // Папка из боковой панели открывается в активной панели.
+    const openFromSidebar = (id: number | null) => {
+        if (secondPaneOn && activePane === 'b') { goFolderB(id); return; }
+        setRootView(false); setTagFilter([]); setActiveFolderId(id);
+    };
     const paneB = secondPaneOn && activePane === 'b';
     const [tagDialog, setTagDialog] = useState<{ targets: TagTarget[]; title: string } | null>(null);
     const fileTarget = (file: TelegramFile, folder: number | null): TagTarget => file.type === 'folder'
@@ -1034,6 +1050,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     const folderItems = useMemo<TelegramFile[]>(() => folders.map(folder => ({
         id: folder.id, name: folder.name, size: 0, sizeStr: '', type: 'folder', folder_id: null,
     })), [folders]);
+    const paneFiles = paneRoot ? folderItems : pane.files;
     const shownFiles = useMemo(() => {
         const seen = new Set<string>();
         const unique = (list: TelegramFile[]) => list.filter(file => {
@@ -1090,7 +1107,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
             const id = (event as CustomEvent<{ folderId: number }>).detail?.folderId;
             if (typeof id !== 'number') return;
             if (lay.secondPane === 'off') layout.set(p => ({ ...p, secondPane: 'right' }));
-            pane.setFolderId(id);
+            goFolderB(id);
             setActivePane('b');
         };
         window.addEventListener('cg-open-in-pane', open);
@@ -1099,7 +1116,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     const selectedA = useMemo(() => isCrossFolderView
         ? displayedFiles.filter(file => `${file.folder_id ?? 'home'}:${file.id}` === crossFocus && selectedIds.includes(file.id))
         : displayedFiles.filter(file => selectedIds.includes(file.id)), [displayedFiles, selectedIds, isCrossFolderView, crossFocus]);
-    const selectedB = useMemo(() => pane.files.filter(file => pane.selectedIds.includes(file.id)), [pane.files, pane.selectedIds]);
+    const selectedB = useMemo(() => paneFiles.filter(file => pane.selectedIds.includes(file.id)), [paneFiles, pane.selectedIds]);
     const activeSelection = paneB ? selectedB : selectedA;
     const activePaneFolder = paneB ? pane.folderId : activeFolderId;
     const otherPaneFolder = paneB ? (activeSmartView ? null : activeFolderId) : pane.folderId;
@@ -1151,14 +1168,14 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
             else if (event.key === 'Tab' && secondPaneOn && !event.ctrlKey && !event.altKey) { event.preventDefault(); setActivePane(p => (p === 'a' ? 'b' : 'a')); }
             else if (event.altKey && event.key === 'ArrowLeft') { event.preventDefault(); nav.back(); }
             else if (event.altKey && event.key === 'ArrowRight') { event.preventDefault(); nav.forward(); }
-            else if (event.altKey && event.key === 'ArrowUp') { event.preventDefault(); if (paneB) pane.setFolderId(null); else goFolderA(null); }
+            else if (event.altKey && event.key === 'ArrowUp') { event.preventDefault(); if (paneB) goFolderB(null); else goFolderA(null); }
             else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'c') { event.preventDefault(); copyLinks(activeSelection, activePaneFolder); }
             else if (paneB && (event.key === 'Delete')) { event.preventDefault(); void pane.ops.handleBulkDelete(); }
-            else if (paneB && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') { event.preventDefault(); pane.setSelectedIds(pane.files.map(file => file.id)); }
+            else if (paneB && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') { event.preventDefault(); pane.setSelectedIds(paneFiles.map(file => file.id)); }
             else if (paneB && event.key === 'Enter' && selectedB.length === 1) {
                 event.preventDefault();
                 const file = selectedB[0];
-                if (file.type === 'folder') pane.setFolderId(file.id); else handlePreview(file, pane.files);
+                if (file.type === 'folder') goFolderB(file.id); else handlePreview(file, paneFiles);
             }
         };
         window.addEventListener('keydown', onKey);
@@ -1176,7 +1193,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     const ti = 'h-4 w-4';
     tool('back', tr('back'), <ArrowLeft className={ti} />, () => (paneB ? pane.history : navA).back(), { disabled: !(paneB ? pane.history : navA).canBack });
     tool('forward', tr('forward'), <ArrowRight className={ti} />, () => (paneB ? pane.history : navA).forward(), { disabled: !(paneB ? pane.history : navA).canForward });
-    tool('up', tr('up'), <ArrowUp className={ti} />, () => (paneB ? pane.setFolderId(null) : goFolderA(null)));
+    tool('up', tr('up'), <ArrowUp className={ti} />, () => (paneB ? goFolderB(null) : goFolderA(null)));
     tool('refresh', tr('refresh'), <RefreshCw className={`${ti} ${isSyncing ? 'animate-spin' : ''}`} />, () => void handleManualSync(), { disabled: isSyncing });
     tool('upload', tr('upload'), <Upload className={ti} />, () => void handleManualUpload());
     tool('uploadFolder', tr('uploadFolder'), <FolderUp className={ti} />, () => void handleFolderUpload());
@@ -1195,7 +1212,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     tool('copyLink', `${tr('copyLink')} (Ctrl+Shift+C)`, <Link2 className={ti} />, () => copyLinks(activeSelection, activePaneFolder), { disabled: !hasSel || activePaneFolder === null });
     tool('tags', tr('tags'), <Tag className={ti} />, () => openTags(activeSelection, activePaneFolder), { disabled: !hasSel });
     tool('share', tr('share'), <Share2 className={ti} />, () => (paneB ? (selectedB[0] && setShareFile(selectedB[0])) : handleBulkShare()), { disabled: !hasSel });
-    tool('selectAll', tr('selectAll'), <CheckSquare className={ti} />, () => (paneB ? pane.setSelectedIds(pane.files.map(file => file.id)) : handleSelectAll()));
+    tool('selectAll', tr('selectAll'), <CheckSquare className={ti} />, () => (paneB ? pane.setSelectedIds(paneFiles.map(file => file.id)) : handleSelectAll()));
     tool('viewList', tr('viewList'), <List className={ti} />, () => setViewMode('list'), { active: viewMode === 'list' });
     tool('viewGrid', tr('viewGrid'), <LayoutGrid className={ti} />, () => setViewMode('grid'), { active: viewMode === 'grid' });
     tool('secondPane', tr('secondPane'), <Columns2 className={ti} />, () => layout.set(p => ({ ...p, secondPane: p.secondPane === 'off' ? 'right' : 'off' })), { active: lay.secondPane !== 'off' });
@@ -1213,7 +1230,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
         { id: 'folder', label: tr('uploadFolder'), icon: <FolderUp className={ti} />, onSelect: () => void handleFolderUpload() },
         { id: 'new', label: tr('newFolder'), icon: <FolderPlus className={ti} />, onSelect: () => setCreateFolderRequest(value => value + 1) },
         { id: 'refresh', label: tr('refresh'), icon: <RefreshCw className={ti} />, onSelect: () => void handleManualSync() },
-        { id: 'all', label: tr('selectAll'), icon: <CheckSquare className={ti} />, onSelect: () => (forB ? pane.setSelectedIds(pane.files.map(file => file.id)) : handleSelectAll()) },
+        { id: 'all', label: tr('selectAll'), icon: <CheckSquare className={ti} />, onSelect: () => (forB ? pane.setSelectedIds(paneFiles.map(file => file.id)) : handleSelectAll()) },
         { id: 'view', label: viewMode === 'list' ? tr('viewGrid') : tr('viewList'), icon: viewMode === 'list' ? <LayoutGrid className={ti} /> : <List className={ti} />, onSelect: () => setViewMode(viewMode === 'list' ? 'grid' : 'list') },
         { id: 'layout', label: tr('layoutEdit'), icon: <LayoutDashboard className={ti} />, onSelect: () => layoutEditing.set({ on: true }) },
         { id: 'settings', label: tr('settings'), icon: <Settings className={ti} />, onSelect: () => setShowSettings(true) },
@@ -1260,7 +1277,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
         <DndContext
             key={accountId ?? 'signed-out'}
             sensors={dragSensors}
-            collisionDetection={closestCenter}
+            collisionDetection={pointerFirst}
             onDragStart={handleInternalDragStart}
             onDragCancel={() => setInternalDrag(null)}
             onDragEnd={handleInternalDragEnd}
@@ -1272,7 +1289,15 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
             <ExternalDropBlocker
                 currentFolderName={currentViewName}
                 enabled={isConnected && !viewingLinks}
-                onFilesDropped={handleDropUpload}
+                onFilesDropped={(paths, point) => {
+                    // Файлы из проводника уходят в папку той панели, над которой их отпустили.
+                    const target = point
+                        ? document.elementsFromPoint(point.x, point.y).map(node => (node as HTMLElement).closest?.('[data-cg-pane]')).find(Boolean) as HTMLElement | undefined
+                        : undefined;
+                    const which = target?.dataset.cgPane ?? (secondPaneOn ? activePane : 'a');
+                    if (which === 'b' && secondPaneOn && !paneRoot) return handleDropUpload(paths, pane.folderId);
+                    return handleDropUpload(paths);
+                }}
                 onUploadClick={handleManualUpload}
             />
 
@@ -1338,7 +1363,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
             </>
 
             {lay.statusBar === 'top' && (
-                <StatusBar files={paneB ? pane.files : shownFiles} selected={activeSelection}
+                <StatusBar files={paneB ? paneFiles : shownFiles} selected={activeSelection}
                     folderName={paneB ? folderName(pane.folderId, folders) : currentViewName}
                     extra={<>{isSyncing && <span>{tr('refresh')}…</span>}{uploadQueue.some(item => item.status === 'uploading') && <span>↑ {uploadQueue.filter(item => item.status === 'uploading').length}</span>}{downloadQueue.some(item => item.status === 'downloading') && <span>↓ {downloadQueue.filter(item => item.status === 'downloading').length}</span>}</>} />
             )}
@@ -1366,8 +1391,8 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     ownerId={accountId}
                     folders={folders}
                     groups={groups}
-                    activeFolderId={activeFolderId}
-                    setActiveFolderId={(id: number | null) => { setRootView(false); setTagFilter([]); setActiveFolderId(id); }}
+                    activeFolderId={secondPaneOn && activePane === 'b' ? pane.folderId : activeFolderId}
+                    setActiveFolderId={openFromSidebar}
                     onDelete={handleFolderDelete}
                     onRename={(id, name) => setRenameFolder({ id, name })}
                     onToggleVisibility={async (id, _name, isPublic) => {
@@ -1399,7 +1424,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     onUpdateGroup={handleUpdateGroup}
                     onDeleteGroup={handleDeleteGroup}
                     createFolderRequest={createFolderRequest}
-                    activeSmartView={activeSmartView}
+                    activeSmartView={secondPaneOn && activePane === 'b' ? null : activeSmartView}
                     onSmartViewChange={view => { setLinksOwner(null); setRootView(false); setTagFilter([]); setActiveSmartView(view); }}
                     width={lay.sidebarWidth}
                     side={(lay.sidebar as PanelSide) === 'right' ? 'right' : 'left'}
@@ -1412,8 +1437,8 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     ownerId={accountId}
                     folders={folders}
                     groups={groups}
-                    activeFolderId={activeFolderId}
-                    setActiveFolderId={(id: number | null) => { setRootView(false); setTagFilter([]); setActiveFolderId(id); }}
+                    activeFolderId={secondPaneOn && activePane === 'b' ? pane.folderId : activeFolderId}
+                    setActiveFolderId={openFromSidebar}
                     onDelete={handleFolderDelete}
                     onRename={(id, name) => setRenameFolder({ id, name })}
                     onToggleVisibility={async (id, _name, isPublic) => {
@@ -1445,7 +1470,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     onUpdateGroup={handleUpdateGroup}
                     onDeleteGroup={handleDeleteGroup}
                     createFolderRequest={createFolderRequest}
-                    activeSmartView={activeSmartView}
+                    activeSmartView={secondPaneOn && activePane === 'b' ? null : activeSmartView}
                     onSmartViewChange={view => { setLinksOwner(null); setRootView(false); setTagFilter([]); setActiveSmartView(view); }}
                     width={lay.sidebarWidth}
                     side={(lay.sidebar as PanelSide) === 'right' ? 'right' : 'left'}
@@ -1456,12 +1481,12 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     {panelEditBar(tr('panelInfo'), lay.info, sideOptions, value => layout.set(p => ({ ...p, info: value as PanelSide })))}
                     <div className="cg-resize-edge" data-side={lay.info} onPointerDown={event => beginResize(event, 'info')} />
                     <InfoPanel
-                        files={paneB ? pane.files : shownFiles}
+                        files={paneB ? paneFiles : shownFiles}
                         selected={activeSelection}
                         folderId={activePaneFolder}
                         folderLabel={!paneB && activeSmartView ? currentViewName : undefined}
                         folders={folders}
-                        onOpen={file => (file.type === 'folder' ? (paneB ? pane.setFolderId(file.id) : goFolderA(file.id)) : handlePreview(file, paneB ? pane.files : shownFiles))}
+                        onOpen={file => (file.type === 'folder' ? (paneB ? goFolderB(file.id) : goFolderA(file.id)) : handlePreview(file, paneB ? paneFiles : shownFiles))}
                         onDownload={files => files.forEach(file => void queueDownload(file.id, file.name, sourceFolder(file, activePaneFolder), file.size, file.encryption_state ?? file.encryption?.state))}
                         onTags={files => openTags(files, activePaneFolder)}
                         onCopyLink={files => copyLinks(files, activePaneFolder)}
@@ -1469,7 +1494,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                 </aside>
                 )}
                 <section aria-label={currentViewName} className={`cg-panes${lay.secondPane === 'bottom' ? ' vertical' : ''}`}>
-                    <div className={`cg-pane${secondPaneOn && activePane === 'a' ? ' active' : ''}`} style={{ flex: secondPaneOn ? `${lay.paneSplit} 1 0` : '1 1 0' }} onPointerDownCapture={() => setActivePane('a')}>
+                    <div data-cg-pane="a" className={`cg-pane${secondPaneOn && activePane === 'a' ? ' active' : ''}`} style={{ flex: secondPaneOn ? `${lay.paneSplit} 1 0` : '1 1 0' }} onPointerDownCapture={() => setActivePane('a')}>
                         <TopBar
                             breadcrumb={<Breadcrumb folders={folders} folderId={activeSmartView ? null : activeFolderId} label={rootView ? tr('allFolders') : activeSmartView ? currentViewName : undefined} onNavigate={goFolderA} onRoot={goRootA} />}
                             extra={<TagFilter value={tagFilter} onChange={setTagFilter} />}
@@ -1566,24 +1591,24 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     {secondPaneOn && (
                         <>
                             <div className="cg-pane-splitter" onPointerDown={event => beginResize(event, 'split')} />
-                            <div className={`cg-pane${activePane === 'b' ? ' active' : ''}`} style={{ flex: `${1 - lay.paneSplit} 1 0` }} onPointerDownCapture={() => setActivePane('b')}>
+                            <div data-cg-pane="b" className={`cg-pane${activePane === 'b' ? ' active' : ''}`} style={{ flex: `${1 - lay.paneSplit} 1 0` }} onPointerDownCapture={() => setActivePane('b')}>
                                 {panelEditBar(tr('panelSecond'), lay.secondPane, [{ value: 'right', label: tr('sideRight') }, { value: 'bottom', label: tr('sideBottom') }, { value: 'off', label: tr('sideOff') }], value => layout.set(p => ({ ...p, secondPane: value as 'right' | 'bottom' | 'off' })))}
                                 <header className="cg-pane-header">
-                                    <div className="cg-breadcrumb-wrap"><Breadcrumb folders={folders} folderId={pane.folderId} onNavigate={pane.setFolderId} /></div>
+                                    <div className="cg-breadcrumb-wrap"><Breadcrumb folders={folders} folderId={pane.folderId} label={paneRoot ? tr('allFolders') : undefined} onNavigate={goFolderB} onRoot={() => { setPaneRoot(true); pane.setSelectedIds([]); }} /></div>
                                 </header>
                                 <FileExplorer
                                     key={`second:${accountId ?? 'signed-out'}`}
                                     folders={folders}
-                                    files={pane.files}
-                                    loading={pane.isLoading && pane.files.length === 0}
+                                    files={paneFiles}
+                                    loading={!paneRoot && pane.isLoading && paneFiles.length === 0}
                                     error={pane.error}
                                     viewMode={viewMode}
                                     selectedIds={pane.selectedIds}
                                     activeFolderId={pane.folderId}
-                                    onFileClick={(event, file, ordered) => { if (file.type === 'folder') pane.setFolderId(file.id); else pane.click(event, file, ordered); }}
+                                    onFileClick={(event, file, ordered) => { if (file.type === 'folder') goFolderB(file.id); else pane.click(event, file, ordered); }}
                                     onDelete={pane.ops.handleDelete}
                                     onDownload={file => queueDownload(file.id, file.name, sourceFolder(file, pane.folderId), file.size, file.encryption_state ?? file.encryption?.state)}
-                                    onPreview={(file, ordered) => handlePreview(file, ordered ?? pane.files)}
+                                    onPreview={(file, ordered) => handlePreview(file, ordered ?? paneFiles)}
                                     onManualUpload={handleManualUpload}
                                     onFolderUpload={handleFolderUpload}
                                     showFolderUpload={false}
@@ -1602,7 +1627,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                                     onCopyToPane={file => void transferToPane('copy', pane.selectedIds.includes(file.id) ? selectedB : [file], pane.folderId, activeSmartView ? null : activeFolderId)}
                                     onMoveToPane={file => void transferToPane('move', pane.selectedIds.includes(file.id) ? selectedB : [file], pane.folderId, activeSmartView ? null : activeFolderId)}
                                     backgroundMenu={backgroundMenu(true)}
-                                    dropFolderId={pane.folderId}
+                                    dropFolderId={paneRoot ? undefined : pane.folderId}
                                     dropId="pane-second"
                                 />
                             </div>
@@ -1614,12 +1639,12 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     {panelEditBar(tr('panelInfo'), lay.info, sideOptions, value => layout.set(p => ({ ...p, info: value as PanelSide })))}
                     <div className="cg-resize-edge" data-side={lay.info} onPointerDown={event => beginResize(event, 'info')} />
                     <InfoPanel
-                        files={paneB ? pane.files : shownFiles}
+                        files={paneB ? paneFiles : shownFiles}
                         selected={activeSelection}
                         folderId={activePaneFolder}
                         folderLabel={!paneB && activeSmartView ? currentViewName : undefined}
                         folders={folders}
-                        onOpen={file => (file.type === 'folder' ? (paneB ? pane.setFolderId(file.id) : goFolderA(file.id)) : handlePreview(file, paneB ? pane.files : shownFiles))}
+                        onOpen={file => (file.type === 'folder' ? (paneB ? goFolderB(file.id) : goFolderA(file.id)) : handlePreview(file, paneB ? paneFiles : shownFiles))}
                         onDownload={files => files.forEach(file => void queueDownload(file.id, file.name, sourceFolder(file, activePaneFolder), file.size, file.encryption_state ?? file.encryption?.state))}
                         onTags={files => openTags(files, activePaneFolder)}
                         onCopyLink={files => copyLinks(files, activePaneFolder)}
@@ -1634,8 +1659,8 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     ownerId={accountId}
                     folders={folders}
                     groups={groups}
-                    activeFolderId={activeFolderId}
-                    setActiveFolderId={(id: number | null) => { setRootView(false); setTagFilter([]); setActiveFolderId(id); }}
+                    activeFolderId={secondPaneOn && activePane === 'b' ? pane.folderId : activeFolderId}
+                    setActiveFolderId={openFromSidebar}
                     onDelete={handleFolderDelete}
                     onRename={(id, name) => setRenameFolder({ id, name })}
                     onToggleVisibility={async (id, _name, isPublic) => {
@@ -1667,7 +1692,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
                     onUpdateGroup={handleUpdateGroup}
                     onDeleteGroup={handleDeleteGroup}
                     createFolderRequest={createFolderRequest}
-                    activeSmartView={activeSmartView}
+                    activeSmartView={secondPaneOn && activePane === 'b' ? null : activeSmartView}
                     onSmartViewChange={view => { setLinksOwner(null); setRootView(false); setTagFilter([]); setActiveSmartView(view); }}
                     width={lay.sidebarWidth}
                     side={(lay.sidebar as PanelSide) === 'right' ? 'right' : 'left'}
@@ -1680,7 +1705,7 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
             {lay.statusBar === 'bottom' && (
                 <>
                     {editingLayout && panelEditBar(tr('panelStatus'), lay.statusBar, [{ value: 'top', label: tr('sideTop') }, { value: 'bottom', label: tr('sideBottom') }, { value: 'hidden', label: tr('sideHidden') }], value => layout.set(p => ({ ...p, statusBar: value as 'top' | 'bottom' | 'hidden' })))}
-                <StatusBar files={paneB ? pane.files : shownFiles} selected={activeSelection}
+                <StatusBar files={paneB ? paneFiles : shownFiles} selected={activeSelection}
                     folderName={paneB ? folderName(pane.folderId, folders) : currentViewName}
                     extra={<>{isSyncing && <span>{tr('refresh')}…</span>}{uploadQueue.some(item => item.status === 'uploading') && <span>↑ {uploadQueue.filter(item => item.status === 'uploading').length}</span>}{downloadQueue.some(item => item.status === 'downloading') && <span>↓ {downloadQueue.filter(item => item.status === 'downloading').length}</span>}</>} />
                 </>

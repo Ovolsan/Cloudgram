@@ -146,6 +146,7 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
             <img
                 src={thumbnail}
                 alt={name}
+                draggable={false}
                 loading="lazy"
                 decoding="async"
                 className={`h-full w-full object-cover transition-opacity duration-300 motion-reduce:transition-none ${thumbnailReady ? 'opacity-100' : 'opacity-0'}`}
@@ -227,6 +228,8 @@ export function FileCard({ file, onDelete, onDownload, onPreview, onShare, isSel
             onContextMenu={onContextMenu}
             onClick={onClick}
             onDoubleClick={onOpen ? event => { event.stopPropagation(); onOpen(); } : undefined}
+            // Встроенное перетаскивание браузера (картинки, выделенный текст) обрывает перенос между панелями.
+            onDragStart={event => event.preventDefault()}
         >
             {grid ? (
                 <>

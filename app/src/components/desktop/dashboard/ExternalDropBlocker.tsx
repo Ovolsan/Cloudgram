@@ -12,7 +12,7 @@ import { DragDropOverlay } from './DragDropOverlay';
 interface ExternalDropBlockerProps {
     currentFolderName: string;
     enabled?: boolean;
-    onFilesDropped: (paths: string[]) => Promise<DropUploadResult> | DropUploadResult;
+    onFilesDropped: (paths: string[], position?: { x: number; y: number }) => Promise<DropUploadResult> | DropUploadResult;
     onUploadClick?: () => void;
 }
 
@@ -125,7 +125,12 @@ export function ExternalDropBlocker({
                     lastDropRef.current = { signature, timestamp: now };
 
                     try {
-                        await onFilesDroppedRef.current(paths);
+                        // Точка броска в координатах страницы: по ней выбирается панель.
+                        const ratio = window.devicePixelRatio || 1;
+                        const point = 'position' in event.payload && event.payload.position
+                            ? { x: event.payload.position.x / ratio, y: event.payload.position.y / ratio }
+                            : undefined;
+                        await onFilesDroppedRef.current(paths, point);
                     } catch (error) {
                         console.error('[ExternalDropBlocker] Failed to queue dropped files:', error);
                     }

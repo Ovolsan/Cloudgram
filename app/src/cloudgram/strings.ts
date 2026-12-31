@@ -55,7 +55,7 @@ const ru = {
     wDblMax: 'Двойной щелчок по строке заголовка разворачивает окно', wOnTop: 'Поверх других окон', wRemember: 'Запоминать размер и положение окна',
     template: 'Шаблон названий каналов', templateHint: 'Без * и ? — каналы, в названии которых есть этот текст (по умолчанию [TD]). С * — маска на всё название: «Cloud · *» найдёт «Cloud · Фото», имя папки — часть под первой *. ? — один любой символ.',
     templateSave: 'Сохранить и обновить каналы', templateSaved: 'Шаблон сохранён, каналы обновляются',
-    archiveOnUpload: 'Сразу упаковывать выбранные и перенесённые файлы в архив', archiveHint: 'Архив больше предела Telegram (2000 МиБ, в Windows это около 1,95 ГБ) делится на тома такого размера (.zip.001, .zip.002 …), их открывают 7-Zip и WinRAR.',
+    archiveOnUpload: 'Упаковывать в архив папки и файлы больше 2000 МиБ', archiveHint: 'Остальные файлы загружаются как есть. Архив больше предела Telegram (2000 МиБ, в Windows это около 1,95 ГБ) делится на тома такого размера (.zip.001, .zip.002 …), их открывают 7-Zip и WinRAR.',
     tagsManage: 'Теги', tagRename: 'Переименовать', tagColor: 'Цвет',
 };
 type Key = keyof typeof ru;
@@ -112,7 +112,7 @@ const en: Record<Key, string> = {
     wDblMax: 'Double-click the title bar to maximize', wOnTop: 'Always on top', wRemember: 'Remember window size and position',
     template: 'Channel name template', templateHint: 'Without * or ?: channels whose title contains this text (default [TD]). With *: a mask over the whole title, “Cloud · *” finds “Cloud · Photos”; the folder name is the part under the first *. ? is any single character.',
     templateSave: 'Save and refresh channels', templateSaved: 'Template saved, refreshing channels',
-    archiveOnUpload: 'Pack selected and dropped files into an archive right away', archiveHint: 'Archives larger than the Telegram limit (2000 MiB, about 1.95 GB in Windows) are split into volumes of that size (.zip.001, .zip.002 …) that 7-Zip and WinRAR open.',
+    archiveOnUpload: 'Pack folders and files over 2000 MiB into an archive', archiveHint: 'Other files are uploaded as they are. Archives larger than the Telegram limit (2000 MiB, about 1.95 GB in Windows) are split into volumes of that size (.zip.001, .zip.002 …) that 7-Zip and WinRAR open.',
     tagsManage: 'Tags', tagRename: 'Rename', tagColor: 'Color',
 };
 

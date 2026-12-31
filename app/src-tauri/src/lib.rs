@@ -1645,6 +1645,7 @@ pub fn run() {
             commands::cmd_archive_for_upload,
             commands::cmd_cancel_archive,
             commands::cmd_ui_log,
+            commands::cmd_path_info,
             folder_template::cmd_get_folder_template,
             app_log::cmd_open_log_folder,
             folder_template::cmd_set_folder_template,

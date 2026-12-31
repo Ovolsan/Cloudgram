@@ -1032,3 +1032,59 @@ pub fn cmd_ui_log(message: String) {
     let line: String = message.chars().take(500).collect();
     log::warn!("{line}");
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathInfo {
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+}
+
+/// Whether each path is a folder and how large a file is, to decide what
+/// gets packed. Paths that cannot be read (Android content URIs) report a
+/// file of size 0 and are uploaded as they are.
+#[tauri::command]
+pub fn cmd_path_info(paths: Vec<String>) -> Vec<PathInfo> {
+    paths
+        .into_iter()
+        .map(|path| {
+            let metadata = if is_content_uri(&path) {
+                None
+            } else {
+                std::fs::metadata(&path).ok()
+            };
+            PathInfo {
+                is_dir: metadata.as_ref().is_some_and(|m| m.is_dir()),
+                size: metadata
+                    .as_ref()
+                    .filter(|m| m.is_file())
+                    .map_or(0, |m| m.len()),
+                path,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod path_info_tests {
+    use super::cmd_path_info;
+
+    #[test]
+    fn reports_folders_and_file_sizes() {
+        let root = std::env::temp_dir().join(format!("cg-path-info-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let dir = &root;
+        let file = dir.join("icon.png");
+        std::fs::write(&file, [0u8; 10]).unwrap();
+        let info = cmd_path_info(vec![
+            dir.to_string_lossy().into_owned(),
+            file.to_string_lossy().into_owned(),
+            dir.join("missing").to_string_lossy().into_owned(),
+        ]);
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(info[0].is_dir);
+        assert!(!info[1].is_dir && info[1].size == 10);
+        assert!(!info[2].is_dir && info[2].size == 0);
+    }
+}

@@ -25,6 +25,22 @@ import { uploadPrefs } from '../cloudgram/prefs';
 import { tr } from '../cloudgram/strings';
 
 /** Имя архива: один файл — его имя без расширения, несколько — имя их папки и число файлов. */
+/** Telegram's single-file limit for a regular account: 4000 parts of 512 KiB. */
+export const TELEGRAM_FILE_LIMIT = 4000 * 512 * 1024;
+
+/** Папки и файлы больше предела Telegram — в архив, остальное загружается как есть. */
+export async function splitForArchive(paths: string[]): Promise<{ archive: string[]; plain: string[] }> {
+    let info: Array<{ path: string; isDir: boolean; size: number }> = [];
+    try {
+        const answer = await invoke<Array<{ path: string; isDir: boolean; size: number }>>('cmd_path_info', { paths });
+        if (Array.isArray(answer)) info = answer;
+    } catch {
+        return { archive: [], plain: paths };
+    }
+    const archive = new Set(info.filter(item => item.isDir || item.size > TELEGRAM_FILE_LIMIT).map(item => item.path));
+    return { archive: paths.filter(path => archive.has(path)), plain: paths.filter(path => !archive.has(path)) };
+}
+
 function archiveNameFor(paths: string[]): string {
     const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-');
     const plain = paths.filter(path => !path.startsWith('content://'));
@@ -687,9 +703,21 @@ export function useFileUpload(
     ): Promise<number> => {
         if (!paths || paths.length === 0) return 0;
         if (!isCurrent() || !actionOwnerId || ownerRef.current !== actionOwnerId) throw new Error("ACCOUNT_CHANGED");
-        // Cloudgram: выбранные и перенесённые файлы сразу упаковываются в архив (тома по 2000 МБ).
-        const alreadyArchive = paths.length === 1 && /\.(zip|7z|rar)(\.\d{3})?$/i.test(paths[0]);
-        if (uploadPrefs.get().archiveOnUpload && !alreadyArchive) return queueArchived(paths, destinationFolderId, actionOwnerId);
+        if (!uploadPrefs.get().archiveOnUpload) return queuePlainFiles(paths, destinationFolderId, actionOwnerId);
+        // Cloudgram: в архив упаковываются только папки и файлы больше предела Telegram
+        // (они делятся на тома). Остальные файлы загружаются как есть.
+        const { archive, plain } = await splitForArchive(paths);
+        let queued = 0;
+        for (const path of archive) queued += await queueArchived([path], destinationFolderId, actionOwnerId);
+        if (plain.length) queued += await queuePlainFiles(plain, destinationFolderId, actionOwnerId);
+        return queued;
+    };
+
+    const queuePlainFiles = async (
+        paths: string[],
+        destinationFolderId: number | null,
+        actionOwnerId: string,
+    ): Promise<number> => {
         const protection = await chooseAndStageProtection(paths.length);
         if (!protection) return 0;
         const preparedPaths: Array<{ path: string; androidStaged: boolean }> = [];
@@ -757,13 +785,14 @@ export function useFileUpload(
     };
 
     /** Queue files dropped from the OS file manager (drag-and-drop upload) */
-    const handleDropUpload = async (paths: string[]): Promise<DropUploadResult> => {
+    const handleDropUpload = async (paths: string[], targetFolderId?: number | null): Promise<DropUploadResult> => {
         requireCurrent();
         const actionOwnerId = ownerId;
         if (!paths || paths.length === 0) return { queued: 0, rejected: [] };
 
         // Snapshot the destination before validation or an encryption prompt can yield.
-        const destinationFolderId = activeFolderId;
+        // Cloudgram: файл, брошенный во вторую панель, уходит в её папку.
+        const destinationFolderId = targetFolderId === undefined ? activeFolderId : targetFolderId;
         let validation: DroppedPathValidation;
         try {
             validation = await invoke<DroppedPathValidation>('cmd_validate_dropped_paths', { paths });

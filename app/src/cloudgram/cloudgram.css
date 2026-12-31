@@ -255,3 +255,4 @@ body:not(.custom-frame) .cg-support-wrap { top: 8px; }
 
 /* Значок файла без миниатюры в плитке: только сам значок, без подложки и цветных квадратов. */
 .file-cover-symbol { background: transparent !important; box-shadow: none !important; padding: 0 !important; }
+.cg-shell img { -webkit-user-drag: none; user-select: none; }
