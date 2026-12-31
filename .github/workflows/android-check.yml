@@ -19,6 +19,7 @@ permissions:
 jobs:
   emulator:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: KVM
         run: |
@@ -31,7 +32,24 @@ jobs:
           path: apk
           run-id: ${{ inputs.build_run }}
           github-token: ${{ github.token }}
+      - name: Скрипт
+        run: |
+          cat > check.sh <<'SH'
+          set -x
+          APK=$(find apk -name '*.apk' | head -1); echo "::notice::booted, apk $APK"
+          adb shell getprop ro.product.cpu.abilist
+          adb logcat -c
+          timeout 180 adb install -r -g "$APK" > install.txt 2>&1; echo "::notice::install $(tr '\n' ' ' < install.txt)"
+          timeout 60 adb shell am start -n com.ovolsan.cloudgram/.MainActivity > start.txt 2>&1; echo "::notice::start $(tr '\n' ' ' < start.txt)"
+          sleep 40
+          timeout 20 adb shell pidof com.ovolsan.cloudgram > pid.txt 2>&1; echo "::notice::pid $(cat pid.txt)"
+          timeout 60 adb logcat -d -v threadtime > logcat.txt 2>&1
+          timeout 30 adb exec-out screencap -p > screen.png
+          echo "::notice::done"
+          exit 0
+          SH
       - name: Эмулятор
+        timeout-minutes: 25
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ inputs.api }}
@@ -39,12 +57,11 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            APK=$(find apk -name '*.apk' | head -1); echo "APK $APK"; adb logcat -c; adb install -r -g "$APK" > install.txt 2>&1 || true; cat install.txt; adb shell am start -W -n com.ovolsan.cloudgram/.MainActivity > start.txt 2>&1 || true; sleep 45; adb shell pidof com.ovolsan.cloudgram > pid.txt 2>&1 || true; adb logcat -d -v threadtime > logcat.txt; adb shell run-as com.ovolsan.cloudgram sh -c 'find . -name "*.log" -o -name "*crash*" | head; cat $(find . -name "cloudgram*" -type f | head -3)' > applogs.txt 2>&1 || true; adb exec-out screencap -p > screen.png || true
+          script: bash check.sh
       - name: Сохранить журнал
         if: always()
         run: |
-          mkdir -p out && cp install.txt start.txt pid.txt applogs.txt screen.png out/ 2>/dev/null || true
+          mkdir -p out && cp install.txt start.txt pid.txt screen.png out/ 2>/dev/null || true
           grep -E "AndroidRuntime|FATAL|DEBUG  |libc    |Tauri|RustStdoutStderr|cloudgram|ovolsan|chromium|WebView|linker|UnsatisfiedLink|Exception|panicked" logcat.txt | tail -n 1500 > out/logcat-filtered.txt || true
           tail -n 4000 logcat.txt > out/logcat-tail.txt || true
           cd out && git init -q && git config user.name Ovolsan && git config user.email Ovolsan@users.noreply.github.com
