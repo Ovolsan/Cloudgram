@@ -1106,9 +1106,19 @@ pub fn run() {
                         let _ = window.with_webview(|webview| {
                             webview.jni_handle().exec(|env, context, _webview| {
                                 // 1. Initialize ndk-context with the JVM and Activity pointers
-                                if let Ok(vm) = env.get_java_vm() {
+                                // Tauri already sets ndk-context up on current versions; a
+                                // second call fails an assertion and aborts the app on
+                                // launch (Android 9 and 11 crash reports). Only fill it in
+                                // when it is still empty.
+                                let already_set = std::panic::catch_unwind(|| {
+                                    let _ = ndk_context::android_context();
+                                })
+                                .is_ok();
+                                if already_set {
+                                    log::info!("JNI: ndk-context was already initialized.");
+                                } else if let Ok(vm) = env.get_java_vm() {
                                     unsafe {
-                                        let _ = ndk_context::initialize_android_context(
+                                        ndk_context::initialize_android_context(
                                             vm.get_java_vm_pointer().cast(),
                                             context.as_raw().cast(),
                                         );
