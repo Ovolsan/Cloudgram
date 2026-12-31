@@ -666,7 +666,7 @@ enum SentParts {
 }
 
 #[cfg(target_os = "android")]
-pub(super) fn publish_verified_android_download(
+pub(crate) fn publish_verified_android_download(
     cache_path: &str,
     file_name: &str,
     mime_type: &str,

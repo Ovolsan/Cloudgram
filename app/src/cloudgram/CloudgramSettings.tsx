@@ -7,6 +7,7 @@ import { appearance, COLOR_TOKENS, DEFAULT_LAYOUT, DEFAULT_TOOLS, layout, layout
 import { isSafeColor } from './appearance';
 import { deleteTag, TAG_COLORS, updateTag, useTags } from './tags';
 import { tr, type CgKey } from './strings';
+import { isAndroid } from './platform';
 
 function Switch({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) {
     return (
@@ -168,7 +169,9 @@ export function FilesSettings({ onRescan }: { onRescan: () => void }) {
     const [logPath, setLogPath] = useState('');
     const openLog = async () => {
         try {
-            setLogPath(await invoke<string>('cmd_open_log_folder'));
+            const path = await invoke<string>('cmd_open_log_folder');
+            setLogPath(path);
+            if (isAndroid) toast.success(tr('logSaved') + path);
         } catch (error) {
             toast.error(String(error));
         }
@@ -179,7 +182,7 @@ export function FilesSettings({ onRescan }: { onRescan: () => void }) {
                 <h4>{tr('logTitle')}</h4>
                 <p className="cg-set-hint">{tr('logHint')}</p>
                 <div className="cg-set-row" style={{ gap: 6 }}>
-                    <button type="button" className="cg-btn" onClick={() => void openLog()}>{tr('logOpen')}</button>
+                    <button type="button" className="cg-btn" onClick={() => void openLog()}>{isAndroid ? tr('logSave') : tr('logOpen')}</button>
                     {logPath && <code style={{ userSelect: 'text', overflowWrap: 'anywhere' }}>{logPath}</code>}
                 </div>
             </section>

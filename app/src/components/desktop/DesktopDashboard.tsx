@@ -16,7 +16,8 @@ import {
     DragOverlay,
     DragStartEvent,
     KeyboardSensor,
-    PointerSensor,
+    MouseSensor,
+    TouchSensor,
     pointerWithin,
     useSensor,
     useSensors,
@@ -273,7 +274,10 @@ export function Dashboard({ onLogout }: { onLogout: () => void }) {
     const sortDirection: SortDirection = settings.fileSortDirection;
     const [internalDrag, setInternalDrag] = useState<{ ownerId: string; fileIds: number[]; files: TelegramFile[]; label: string; isCurrent: () => boolean } | null>(null);
     const dragSensors = useSensors(
-        useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+        // Мышь — сразу после сдвига; палец и стилус — после короткого удержания,
+        // иначе касание прокручивает список и перенос обрывается.
+        useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+        useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 10 } }),
         useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
     );
 

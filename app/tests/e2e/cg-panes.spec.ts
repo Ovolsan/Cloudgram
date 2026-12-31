@@ -108,3 +108,30 @@ test('a file dropped from Explorer onto the second pane uploads there without an
     { x: (a.x + a.width / 2) * ratio, y: (a.y + a.height / 2) * ratio });
   await expect.poll(async () => (await nativeCalls(page, 'cmd_archive_for_upload')).length).toBe(1);
 });
+
+test.describe('touch', () => {
+  test.use({ hasTouch: true });
+  test('a finger or a stylus moves files between panes after a short hold', async ({ page }) => {
+    await open(page);
+    await expect(paneB(page).getByText('Holiday saved photo.jpg')).toBeVisible({ timeout: 30_000 });
+    await paneA(page).click({ position: { x: 200, y: 500 } });
+    await page.locator('aside, .cg-sidebar-slot').getByText('Photos', { exact: true }).first().click();
+    const source = paneB(page).getByRole('group', { name: 'Holiday saved photo.jpg' });
+    await expect(paneA(page).getByRole('group', { name: 'Holiday folder photo.jpg' })).toBeVisible();
+    const s = (await source.boundingBox())!;
+    const t = (await paneA(page).boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const point = (x: number, y: number) => [{ x, y, id: 1, radiusX: 2, radiusY: 2, force: 1 }];
+    const x0 = s.x + s.width / 2, y0 = s.y + s.height / 2;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(x0, y0) });
+    await page.waitForTimeout(400);
+    const x1 = t.x + t.width - 60, y1 = t.y + t.height - 80;
+    for (let i = 1; i <= 12; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(x0 + (x1 - x0) * i / 12, y0 + (y1 - y0) * i / 12) });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(async () => (await nativeCalls(page, 'cmd_move_files')).map((c: any) => [c.args.sourceFolderId, c.args.targetFolderId]))
+      .toContainEqual([null, 9]);
+  });
+});

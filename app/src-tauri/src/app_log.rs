@@ -42,7 +42,10 @@ fn file_level_from_environment() -> LevelFilter {
         "info" => LevelFilter::Info,
         "debug" => LevelFilter::Debug,
         // File names and folder names appear at lower levels throughout the
-        // application, so the default records problems only.
+        // application, so the default records problems only. On Android the
+        // file is the only diagnostic the user can send, so it keeps the
+        // (redacted) informational steps too.
+        _ if cfg!(target_os = "android") => LevelFilter::Info,
         _ => LevelFilter::Warn,
     }
 }
@@ -295,6 +298,37 @@ pub fn cmd_open_log_folder(app: tauri::AppHandle) -> Result<String, String> {
     };
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     #[cfg(not(target_os = "android"))]
-    crate::startup_failure::open_folder(&folder);
-    Ok(folder.join(LOG_FILE_NAME).display().to_string())
+    {
+        crate::startup_failure::open_folder(&folder);
+        Ok(folder.join(LOG_FILE_NAME).display().to_string())
+    }
+    // Android has no file manager view of the app's private folder, so the
+    // log (previous file first) is copied to Downloads where it can be sent.
+    #[cfg(target_os = "android")]
+    {
+        let mut text = Vec::new();
+        for name in [PREVIOUS_LOG_FILE_NAME, LOG_FILE_NAME] {
+            if let Ok(bytes) = std::fs::read(folder.join(name)) {
+                text.extend_from_slice(&bytes);
+            }
+        }
+        let cache = app
+            .path()
+            .app_cache_dir()
+            .map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(&cache).map_err(|error| error.to_string())?;
+        let export = cache.join("cloudgram-log.txt");
+        std::fs::write(&export, &text).map_err(|error| error.to_string())?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let name = format!("cloudgram-log-{stamp}.txt");
+        crate::commands::fs::publish_verified_android_download(
+            &export.to_string_lossy(),
+            &name,
+            "text/plain",
+        )?;
+        let _ = std::fs::remove_file(&export);
+        Ok(format!("Download/{name}"))
+    }
 }
