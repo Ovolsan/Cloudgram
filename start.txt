@@ -1,0 +1,7 @@
+Starting: Intent { cmp=com.ovolsan.cloudgram/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.ovolsan.cloudgram/.MainActivity
+TotalTime: 651
+WaitTime: 656
+Complete
