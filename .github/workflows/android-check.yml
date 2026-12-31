@@ -1,0 +1,54 @@
+# Проверка APK на эмуляторе Android 11: ставит APK из запуска сборки,
+# открывает приложение и сохраняет журнал запуска в ветку diagnostics.
+name: Проверка Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Номер запуска сборки с APK
+        required: true
+      api:
+        description: Уровень API эмулятора
+        default: '30'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    steps:
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with:
+          name: Cloudgram-Android
+          path: apk
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+      - name: Эмулятор
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ inputs.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            APK=$(find apk -name '*.apk' | head -1); echo "APK $APK"; adb logcat -c; adb install -r -g "$APK" > install.txt 2>&1 || true; cat install.txt; adb shell am start -W -n com.ovolsan.cloudgram/.MainActivity > start.txt 2>&1 || true; sleep 45; adb shell pidof com.ovolsan.cloudgram > pid.txt 2>&1 || true; adb logcat -d -v threadtime > logcat.txt; adb shell run-as com.ovolsan.cloudgram sh -c 'find . -name "*.log" -o -name "*crash*" | head; cat $(find . -name "cloudgram*" -type f | head -3)' > applogs.txt 2>&1 || true; adb exec-out screencap -p > screen.png || true
+      - name: Сохранить журнал
+        if: always()
+        run: |
+          mkdir -p out && cp install.txt start.txt pid.txt applogs.txt screen.png out/ 2>/dev/null || true
+          grep -E "AndroidRuntime|FATAL|DEBUG  |libc    |Tauri|RustStdoutStderr|cloudgram|ovolsan|chromium|WebView|linker|UnsatisfiedLink|Exception|panicked" logcat.txt | tail -n 1500 > out/logcat-filtered.txt || true
+          tail -n 4000 logcat.txt > out/logcat-tail.txt || true
+          git config user.name Ovolsan; git config user.email Ovolsan@users.noreply.github.com
+          git checkout --orphan diagnostics-tmp && git rm -rq --cached . && git clean -fdq -e out
+          mv out "run-${{ github.run_id }}-api${{ inputs.api }}"
+          git add "run-${{ github.run_id }}-api${{ inputs.api }}" && git commit -qm "android check ${{ github.run_id }}"
+          git push -f origin HEAD:refs/heads/diagnostics-${{ github.run_id }}
