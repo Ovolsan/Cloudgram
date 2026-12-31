@@ -7,21 +7,18 @@ import {resolveLanguagePreference} from './i18n/resolveLanguage';
 import { loadAppStore } from './services/appStore';
 import { reportCrash } from './services/crashTelemetry';
 
-// Cloudgram: on Android the log file is the only way to see why a command failed,
-// so failed native calls and uncaught errors are written to it.
-{
-  const internals = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: unknown, options?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
-  const isAndroidUa = /Android/i.test(navigator.userAgent);
-  if (isAndroidUa && internals?.invoke) {
-    const original = internals.invoke.bind(internals);
-    const write = (message: string) => { void original('cmd_ui_log', { message: `[UI] ${message}`.slice(0, 500) }).catch(() => undefined); };
-    internals.invoke = (cmd, args, options) => original(cmd, args, options).catch((error: unknown) => {
-      if (cmd !== 'cmd_ui_log' && !cmd.startsWith('plugin:')) write(`${cmd} failed: ${String(error)}`);
-      throw error;
-    });
-    window.addEventListener('error', event => write(`error: ${event.message} at ${event.filename}:${event.lineno}`));
-    window.addEventListener('unhandledrejection', event => write(`unhandled: ${String(event.reason)}`));
-  }
+// Cloudgram: on Android the log file is the only way to see why the interface
+// failed, so uncaught errors are written to it. Tauri's invoke itself is a
+// read-only property and must not be replaced.
+if (/Android/i.test(navigator.userAgent)) {
+  const write = (message: string) => {
+    try {
+      const internals = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+      void internals?.invoke?.('cmd_ui_log', { message: `[UI] ${message}`.slice(0, 500) })?.catch(() => undefined);
+    } catch { /* журнал недоступен */ }
+  };
+  window.addEventListener('error', event => write(`error: ${event.message} at ${event.filename}:${event.lineno}`));
+  window.addEventListener('unhandledrejection', event => write(`unhandled: ${String(event.reason)}`));
 }
 
 window.onerror = function (message, source, lineno, colno, error) {
